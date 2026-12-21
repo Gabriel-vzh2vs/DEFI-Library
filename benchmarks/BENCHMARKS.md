@@ -33,7 +33,7 @@ $\sigma_{\mathrm{mult}} \in \{0.5, 0.8, 1.0, 1.2, 1.5\}$ (65 cells).
 
 ## 2. Anomaly Detection (`AD-Soft-DEFI-2-ICL`)
 
-480 synthetic trials, 5 canonical competitor bake-offs, and 4 real datasets:
+480 synthetic trials, 5 competitor synthetic tests, and 4 real datasets:
 
 | Benchmark | `AD-Soft-DEFI-2-ICL` | Canonical Baselines | Key Takeaway |
 | :--- | :---: | :---: | :--- |
@@ -48,7 +48,7 @@ $\sigma_{\mathrm{mult}} \in \{0.5, 0.8, 1.0, 1.2, 1.5\}$ (65 cells).
 
 ## 3. Streaming Data (`Stream-Soft-DEFI-2-ICL`)
 
-460 synthetic streams, 5 canonical streaming bake-offs, and 4 real streams:
+460 synthetic streams, 5 streaming synthetic tests, and 4 real streams:
 
 | Benchmark | `Stream-Soft-DEFI-2-ICL` | Canonical Baselines | Key Takeaway |
 | :--- | :---: | :---: | :--- |
@@ -75,7 +75,7 @@ $\sigma_{\mathrm{mult}} \in \{0.5, 0.8, 1.0, 1.2, 1.5\}$ (65 cells).
 
 ## 5. Time Series & Spatiotemporal (`Dep-Soft-DEFI-2-ICL`)
 
-280 synthetic trials, 5 canonical bake-offs, and 4 real datasets:
+280 synthetic trials, 5 synthetic tests, and 4 real datasets:
 
 | Benchmark | `Dep-Soft-DEFI-2-ICL` | Canonical Baselines | Key Takeaway |
 | :--- | :---: | :---: | :--- |
@@ -93,7 +93,7 @@ $\sigma_{\mathrm{mult}} \in \{0.5, 0.8, 1.0, 1.2, 1.5\}$ (65 cells).
 | :--- | :---: | :---: | :--- |
 | 40% Cross-Loading EFA (25 seeds) | **100.0%** Hit (Quad) / 96.0% (POVM) | Hard-DEFI: 0.0% ($\bar{m}^*=6.36$) | Robust to cross-loadings ($r=0.998$) |
 | Pathological Factor Dim (80 trials) | **100.0%** exact $m^*$ Hit (MAE = 0.00) | Parallel Analysis: 53.8%; EGA: 68.8%; MAP: 56.2% | Immune to $t_3$, aberrant rows & doublets |
-| Pathological FA Competitor Bake-Off | **100.0%** Hit (MAE = 0.00) | EGA-TMFG: 73.3%; EGA-GLASSO: 53.3%; FA-BIC: 0% | Zero over-extraction under contamination |
+| Pathological FA Competitor Synth | **100.0%** Hit (MAE = 0.00) | EGA-TMFG: 73.3%; EGA-GLASSO: 53.3%; FA-BIC: 0% | Zero over-extraction under contamination |
 | `psych::bfi` & `EGAnet::depression` | BFI $m^*=5$; Dep **$m^*=3$** + 0.9431 Aberrant AUC | Parallel / EGA: over-extracts Depression to $m=4$ | Exact 3-scale recovery + aberrant OOD |
 | Online Streaming Factor Dim (60 streams) | **97.5%** Hit (MAE = 0.033, #1/6) | PCA-BIC: 66.7%; Parallel: 37.8%; Kaiser: 33.3% | Tracks factor emergence/collapse under $t_3$ |
 
