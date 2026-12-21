@@ -72,7 +72,7 @@ module-level architecture.
 ```r
 library(DEFI)
 
-# 1. Cluster your own data (matrix, data.frame, or tibble) -> DEFI score, tibble & plots
+# Cluster Example (matrix, data.frame, or tibble) -> DEFI score, tibble & plots
 fit <- defi_cluster(iris, max_k = 6L, mode = "povm", refine = TRUE)
 fit                          # Prints K*, DEFI score, cluster sizes & KL-POVM gates
 fit$defi_score               # Selected Scale-Normalized Soft-DEFI-2-ICL score
@@ -87,19 +87,19 @@ plot(fit, type = "all")      # Side-by-side clusters and DEFI score profile
 fit_ak <- optimize_adaptive_kl_povm_defi(X = iris[, 1:4], U0 = fit$stage1$z)
 fit_ak$diagnostics$conflict_flag
 
-# 2. High-Dimensional & Off-Subspace Anomaly Detection
+# High-Dimensional & Off-Subspace Anomaly Detection
 ad <- detect_dim_anomalies_defi(X_hdlss, K_fixed = 1L)
 ad$score_unified
 
-# 3. Bounded-Memory Streaming & Concept Drift
+# Bounded-Memory Streaming & Concept Drift
 st <- run_stream_defi(X_stream, checkpoint_every = 200L, M_max = 100L)
 st$checkpoints
 
-# 4. Zero-CV Decision Trees & Forest Governance
+# Zero-CV Decision Trees & Forest Governance
 tr <- fit_defi_tree(X_train, y_train, allow_oblique = TRUE)
 predict(tr, X_test)
 
-# 5. Time-Series & Spatiotemporal Regime Inference
+# Time-Series & Spatiotemporal Regime Inference
 ts_fit <- select_ts_defi(as.numeric(datasets::Nile), max_k = 4L)
 st_fit <- select_spatiotemporal_defi(F_mat, coords, max_k = 5L)
 
