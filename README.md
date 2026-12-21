@@ -13,9 +13,7 @@ and its soft-partitioning extensions across six applied domains:
 5. **Time Series & Spatiotemporal Inference**: `defi_neff_renyi2()`, `select_ts_defi()`, `select_spatiotemporal_defi()`, `fit_ar_hmm_defi()`, `fit_hmrf_defi()`
 6. **Factor Analysis**: `select_factor_defi()`, `soft_defi_factor_select()`
 
-All computational kernels in `src/` are implemented in standard C99 with no
-external C/C++ dependencies, and the R interface imports only `stats` and
-`utils`.
+All DEFI kernels in `src/` are implemented in C99 without external dependencies, and the R interface imports `stats` and `utils` to keep it simple and widely useable. Note, that the paper version using Rpp and C++, so it might be a bit faster now after the reimplementation.
 
 ---
 
