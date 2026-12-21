@@ -15,6 +15,10 @@ and its soft-partitioning extensions across six applications:
 
 All DEFI kernels in `src/` are implemented in C99 without external dependencies, and the R interface imports `stats` and `utils` to keep it simple and widely useable. Note, that the paper version uses Rpp and C++, so it might be a bit faster now after the reimplementation.
 
+![DEFI vs. GMM (BIC) across Chainlink, Atom, Target, and GolfBall](man/figures/clustering-fcps-comparison.png)
+
+*Standard GMM (BIC, top) over-splits non-Gaussian manifolds and uniform nulls; two-stage Scale-DEFI + Adaptive KL-POVM (bottom) recovers the cluster geometry and exact null ($K^* = 1$ on `GolfBall`) automatically.*
+
 ---
 
 ## Installation
@@ -61,6 +65,10 @@ $\eta_i = \eta_{\max}\,g_{\mathrm{PPC}}\,g_{\mathrm{Graph}}\,g_{\mathrm{loc},i}$
 preserve near-Bayes calibration when $\mathbf{U}_0$ is well-specified and
 release the anchor automatically on non-Gaussian manifolds, while reporting the
 disagreement diagnostic $C = |g_{\mathrm{PPC}} - g_{\mathrm{Graph}}|$.
+
+![Two-stage Adaptive KL-POVM mechanism on WingNut and EngyTime](man/figures/clustering-adaptive-kl-povm.png)
+
+*How the trust gates shape the resulting clusters: on non-Gaussian wedges (`WingNut`, top), low $g_{\mathrm{PPC}}$ and $g_{\mathrm{Graph}}$ release the KL anchor ($\bar{\eta} = 0$) so simplex flow corrects all 36 corner points (ARI 0.863 → 1.000). On overlapping Gaussians (`EngyTime`, bottom), $g_{\mathrm{PPC}} = 1$ preserves the anchor and calibrated soft uncertainty ridge $H(T \mid x)$.*
 
 See [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) for the mathematical and
 module-level architecture.
@@ -111,6 +119,10 @@ fa_fit$m_povm
 defi_benchmarks("fcps_headline")
 ```
 
+![Built-in DEFI clustering diagnostic plots on datasets::iris](man/figures/clustering-iris-quickstart.png)
+
+*Built-in `plot(fit, type = ...)` views from `fit <- defi_cluster(iris, max_k = 6L)`: cluster assignments in PCA space ($K^* = 3$, ARI 0.922 vs. GMM-BIC's $K = 2$, ARI 0.568), the Scale-DEFI score profile across $K$, and per-observation soft assignment entropy highlighting the `versicolor`/`virginica` boundary.*
+
 ---
 
 ## Benchmark Summary
@@ -135,7 +147,7 @@ programmatically via `defi_benchmarks()`.
 
 ```text
 DEFI-Library/
-├── DESCRIPTION / NAMESPACE / LICENSE    # Package metadata and exports
+├── DESCRIPTION / NAMESPACE / LICENSE.md # Package metadata and exports
 ├── src/                                 # Compiled C99 computational kernels
 │   ├── defi.h                           # Shared constants, Cholesky, RNG & prototypes
 │   ├── init.c                           # Native routine registration
@@ -144,12 +156,12 @@ DEFI-Library/
 │   ├── kernels_tree.c                   # Pre-sorted CART, bootstrap U, local DEFI gate
 │   └── kernels_dep.c                    # Coupled W_dep, N_eff, HMM FB/Viterbi, Potts HMRF
 ├── R/                                   # R user interface and roxygen2 documentation
-├── man/                                 # Manual pages for all exported functions
+├── man/                                 # Manual pages and README figures (man/figures/)
 ├── docs/                                # Mathematical and software architecture notes
 ├── vignettes/                           # Reproducible package vignettes
 ├── inst/examples/                       # Six standalone runnable example scripts
 ├── inst/extdata/benchmarks/             # Bundled CSV benchmark tables for defi_benchmarks()
-├── benchmarks/                          # BENCHMARKS.md and live run_benchmarks.R script
+├── benchmarks/                          # BENCHMARKS.md, run_benchmarks.R, figure generator
 └── tests/testthat/                      # Unit tests and mathematical identity checks
 ```
 
@@ -168,6 +180,9 @@ Rscript inst/examples/06_factor_analysis_crossloadings_robust.R
 
 # Run the live benchmark and timing suite
 Rscript benchmarks/run_benchmarks.R
+
+# Regenerate the README clustering figures in man/figures/
+Rscript benchmarks/generate_readme_figures.R
 
 # Build and check the package
 R CMD build . && R CMD check --no-manual DEFI_1.0.0.tar.gz

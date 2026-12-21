@@ -18,7 +18,7 @@ Description: Implements the Double Entropy Fit Index (DEFI) and its modern
     decision trees and forest governance (AD-DEFI-Tree/RF), dependence-calibrated
     time-series and spatiotemporal regime inference (Dep-Soft-DEFI-2-ICL), and
     robust cross-loading latent factor dimensionality selection.
-License: MIT + file LICENSE
+License: MIT
 URL: https://github.com/Gabriel-vzh2vs/DEFI-Library
 BugReports: https://github.com/Gabriel-vzh2vs/DEFI-Library/issues
 Encoding: UTF-8

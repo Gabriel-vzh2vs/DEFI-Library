@@ -121,7 +121,8 @@ build_defi_cluster_cache <- function(data, max_k = 8L, dataset_name = "Dataset",
                 bic_mod <- qb$modelName
             }
         }
-        is_eqv  <- (N >= 700L && is.finite(knn_ratio) && knn_ratio < 15.0)
+        is_eqv  <- (N >= 700L && substr(bic_mod, 1L, 1L) == "E" &&
+                    is.finite(knn_ratio) && knn_ratio < 15.0)
         is_asym <- !is_eqv && ((knn_ratio > 20.0 && N >= 500L) ||
                                (N >= 700L && bic_k >= 7L))
         if (is_asym) {
