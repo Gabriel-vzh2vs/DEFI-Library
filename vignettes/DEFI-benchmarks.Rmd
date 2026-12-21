@@ -1,0 +1,87 @@
+---
+title: "DEFI Benchmarks: Curated Empirical Results & Live Verification"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{DEFI Benchmarks: Curated Empirical Results & Live Verification}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+library(DEFI)
+```
+
+## Accessing Bundled Benchmark Tables Programmatically
+
+All consolidated benchmark tables across the six DEFI applications are bundled
+inside the package and accessible via `defi_benchmarks()`:
+
+```{r load-tables}
+b <- defi_benchmarks("all")
+names(b)
+```
+
+### 1. FCPS & General Clustering Headline (Full 11 FCPS + Iris + Tetragonula)
+
+```{r fcps-table}
+knitr::kable(b$fcps_headline[, c("Method", "FCPS11_Mean_ARI", "FCPS11_Median_ARI",
+                                 "Grand13_ARI", "BW5_Grand13_Mean", "Seed_SD")],
+             digits = 4)
+```
+
+### 2. Per-Dataset ARI Across All 13 Benchmarks
+
+```{r fcps-13}
+knitr::kable(b$fcps_per_dataset, digits = 3)
+```
+
+### 3. Anomaly Detection (`AD-Soft-DEFI-2-ICL`)
+
+```{r anomaly-table}
+knitr::kable(b$anomaly)
+```
+
+### 4. Streaming Data (`Stream-Soft-DEFI-2-ICL`)
+
+```{r stream-table}
+knitr::kable(b$streaming)
+```
+
+### 5. Tree Methods & Forest Governance (`AD-DEFI-Tree / RF`)
+
+```{r tree-table}
+knitr::kable(b$trees)
+```
+
+### 6. Dependent & Spatiotemporal Inference (`Dep-Soft-DEFI-2-ICL`)
+
+```{r st-table}
+knitr::kable(b$spatiotemporal)
+```
+
+### 7. Factor Analysis (`select_factor_defi()` / `soft_defi_factor_select()`)
+
+```{r fa-table}
+knitr::kable(b$factor_analysis)
+```
+
+## Live C99 Speed Verification
+
+```{r speed-check}
+set.seed(1)
+n <- 300L
+X <- matrix(rnorm(n * 4L), n, 4L)
+d2 <- pairwise_dist_sq(X)
+W2 <- build_multiscale_W(d2, median(sqrt(d2[upper.tri(d2)])), return_squared = TRUE)
+U  <- softmax_rows(matrix(rnorm(n * 4L), n, 4L))
+
+t0 <- proc.time()[["elapsed"]]
+for (i in seq_len(20L)) {
+    res <- adaptive_kl_povm_obj_and_grad(matrix(rnorm(n * 4L), n, 4L),
+                                         log(pmax(U, 1e-6)), W2, 4.0, rep(0.5, n))
+}
+t_ms <- 1000.0 * (proc.time()[["elapsed"]] - t0) / 20.0
+cat(sprintf("C99 Adaptive KL-POVM objective + exact gradient (N = %d, K = 4): %.2f ms / eval\n",
+            n, t_ms))
+```

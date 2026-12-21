@@ -1,0 +1,10 @@
+Benchmark,DEFI_Tree_Method,Canonical_Baseline,Key_Takeaway
+Exp 1: Theoretical Verification (6 Checks),6/6 PASS (0.00e+00 - 1.07e-14),70000x faster vs O(n^3) eigensolve,Exact Gini <-> H2 LOO Dual-Gram and Null
+Exp 2: Pure Null (p=10 50 300 90 trials),100.0% Cls / 95.6% Reg (97.8% grand),CTree: 94.4%; CART 1SE: 80.0%; Hard: 5.6%,#1 overall null protection with zero CV
+Exp 5: 6% Outliers + OOD Test (15 trials),Clean 2.56 / OOD 1.05 (1.000 AUC),CART CV-min: 3.10 / 3.02; CTree: 3.33 / 6.71,-17% to -31% Clean RMSE and 6.8x lower OOD error
+Path 1 Part A: Collinear HDLSS mtry (p=150),Cls 0.774 / Reg 2.505 (p=6.1e-5),Uniform Ranger: Cls 0.726 / Reg 2.854,+4.78% Acc and -12.2% RMSE (15/15 seeds won)
+Path 1 Part B: 93.3% Compression (300->20),Boston 3.60; Nonlin 2.78; WDBC 0.957,Full B=300 RF: 3.73 / 2.99 / 0.955,Matches/beats full 300-tree RF at 15x compression
+Ext A: Rotated 4D Hyperplane & WDBC Tree,0.838 Acc (2 lvs); WDBC 0.953 (2 lvs),Axis-Only: 0.651 / 0.924; CART: 0.710 / 0.935,2-leaf oblique MP tree matches 300-tree RF
+Canonical 14-DS RF Bake-Off (Path 1 Strat),Grand Rank 4.11 / Cls Rank 3.31 (#2),Breiman RF: 5.18 / 4.94; Extra-Trees: 4.61,Beats Breiman RF and OOB-Tuned RF zero tuning
+Canonical 14-DS RF Bake-Off (Path 1 Comp),10.0x leaf compression (984 leaves),Breiman RF: 9837 leaves (Reg R2 0.732 vs 0.758),Outperforms full 200-tree RF on regression
+Anomaly-Protected RF: Boston 8% Gross Y-Outliers,Protected 3.54 RMSE (p=0.002),Breiman RF: 8.42; Agarwal HS: 6.50; Huber-Y: 4.56,-58% RMSE vs RF and -22% vs Huber-Y

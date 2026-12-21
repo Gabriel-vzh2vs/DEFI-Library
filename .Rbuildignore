@@ -1,0 +1,9 @@
+^.*\.Rproj$
+^\.Rproj\.user$
+^LICENSE\.md$
+^README\.Rmd$
+^benchmarks$
+^docs$
+^\.git$
+^\.gitignore$
+^\.DS_Store$

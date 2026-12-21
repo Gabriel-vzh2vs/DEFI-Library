@@ -1,0 +1,11 @@
+Benchmark,Dep_Soft_DEFI_2_ICL,Canonical_Baseline,Key_Takeaway
+Exp 1: Theoretical Verification (10 checks),10/10 PASS (0 - 8.9e-16 err),727x faster vs O(KN^3) eigensolve,Exact PSD Kronecker N_eff and i.i.d. parity
+Exp 2: Stationary AR(1) Null (phi=0..0.92),100.0% exact K*=1 (100 trials),GMM BIC: 50% at 0.92; Hard-DEFI-2: 0%,Complete Type-I false-split protection
+Exp 3: Regime-Switching TS (60 trials),0.950 ARI / 95.0% Hit / 0.0120 Brier,AR-HMM ICL: 0.945; GMM BIC: 0.797,Leads overall with best soft calibration
+Exp 4: Longitudinal AR(1) & Dropout (60 trials),0.894 ARI / 95.0% Hit (Quad q=2),LMM ICL: 0.889; Hard: 0.558; Flat GMM: 0.176,Handles irregular dropout + serial correlation
+Exp 5: Spatiotemporal & Matern GRF Null (60 trials),0.837 ARI / 85.0% Hit (POVM q=1),Naive i.i.d. Soft-DEFI: 0.611; HMRF ICL: 0.558,+0.226 ARI over naive i.i.d. Soft-DEFI
+Exp 7A: datasets::Nile (1871-1970 T_eff=59.7),K*=2 (1898 exact break ARI=1.000),AR-HMM ICL & GMM BIC: K=1; Hard: K=3,Exact 1898 Aswan Dam regime shift recovery
+Exp 7B: datasets::EuStockMarkets LogVol,K*=1 (ar1_full 0 switches),i.i.d. GMM BIC: K=3 (94 spurious switches),Rejects spurious stochastic-volatility splits
+Exp 7D: datasets::quakes (1000 Fiji quakes),K*=3 (ARI=0.761 S_eff=63.3),Potts HMRF BIC/ICL: K=6 (0.493); GMM: K=5,Clean 3-zone subduction slab separation
+Bake-Off A: vs PELT / AR-PELT / BOCPD,100% AR1 Null / 95% Recurring (0.916 ARI),PELT/BOCPD: 0% AR1 Null (10-14 segs),Unifies recurring regimes + null protection
+Bake-Off D: vs SPDE-Matern-3/2 GMRF (60 trials),0.837 ARI (85% Hit),SPDE-BIC: 0.664 ARI (0% on Ecotone),Solves SPDE confounding and HMRF over-split

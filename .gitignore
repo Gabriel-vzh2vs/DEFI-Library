@@ -1,0 +1,14 @@
+# R build & compiled artifacts
+*.o
+*.so
+*.dll
+*.rds
+*.RData
+.Rhistory
+.Rproj.user
+*.Rcheck/
+DEFI_*.tar.gz
+.DS_Store
+Rplots.pdf
+doc/
+Meta/

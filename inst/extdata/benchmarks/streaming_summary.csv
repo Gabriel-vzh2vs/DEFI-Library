@@ -1,0 +1,10 @@
+Benchmark,Stream_Soft_DEFI_2_ICL,Canonical_Baseline,Key_Takeaway
+Exp 1: Theoretical & Systems (10 Checks),10/10 PASS (0.86 us/pt 0.012 MB RAM),Batch DEFI: 19.1 GB (1275x larger),Exact static parity (2.84e-14) and 59x less RKHS bias
+Exp 2: Stationary Null & K=3 (200 streams),100% Null (lam>=0.995) / 100% K=3,Hard-DEFI-2: 0.0% Null,Complete null protection across horizons
+Exp 3: Topology Lifecycle (Birth/Death/Split/Merge),100.0% exact K*(t) / 0.977 ARI,CluStream-BIC: no event classifier,Tracks and classifies all 4 structural lifecycles
+Exp 4A: Abrupt Shift (3->2->4) + Shock,100.0% Hit (28.9-pt lag),No-Shock Ablation: 80.0% Hit,D_CS adaptive forgetting yields +20% Hit
+Exp 4B: 5% Outlier-Burst Stream + OOD,98.3% exact K*=3 / 1.0000 ROC-AUC,CluStream-BIC: 96.7% (no OOD scorer),Joint cluster stability + perfect outlier scoring
+Exp 5: Scale Drift (3x) Imbalanced & Elongated,98.9% Grand Hit (0.993 ARI),DenStream: 46.7% Hit (8.3% Imb),Adaptive sigma(t) cures fixed-epsilon failure
+Exp 7D: Streamed FCPS (M<=90 12 KB RAM),4/4 exact K* (0.933 Mean ARI),CluStream-BIC: 0.680; Hard-DEFI-2: 0.567,Near-oracle FCPS quality in bounded RAM
+Bake-Off C: Zero-Mean Split Drift Detection,1.0000 ROC / 0.9997 PR in 3.6 ms,ADWIN: 0.511; Hotelling T2: 0.554; Energy: 0.966,18x faster than Energy on zero-mean splits
+Bake-Off E: Online Streaming Factor Dim,97.5% Hit (MAE=0.033) (#1/6),PCA-BIC: 66.7%; Parallel: 37.8%; Kaiser: 33.3%,Robust Huber correlation + MP null guard

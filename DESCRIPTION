@@ -1,0 +1,46 @@
+Package: DEFI
+Type: Package
+Title: Double Entropy Fit Index for Soft Clustering, Anomaly Detection,
+    Streaming, Trees, Spatiotemporal Inference, and Factor Analysis
+Version: 1.0.0
+Authors@R: person("Gabriel", "Lawrence", role = c("aut", "cre"),
+    email = "136981843+Gabriel-vzh2vs@users.noreply.github.com")
+Description: Implements the Double Entropy Fit Index (DEFI) and its modern
+    soft-partitioning extensions in compiled C99 and base R with zero external
+    C/C++ dependencies. Includes the Quantum POVM and Quadratic congruence
+    operators, Hellmann-Feynman analytic gradients, eigensolver-free O(K N^2)
+    Renyi-2 Soft-DEFI-2-ICL with global scale normalization, the SVD-patched
+    Global Adaptive KL-POVM simplex refinement algorithm
+    (optimize_adaptive_kl_povm_defi), Marchenko-Pastur and Gibbs-Grassmannian
+    dimensionality anomaly detection (AD-Soft-DEFI-2-ICL), bounded-memory
+    micro-cluster streaming with RKHS covariance correction and Cauchy-Schwarz
+    drift monitoring (Stream-Soft-DEFI-2-ICL), OOB-calibrated local DEFI
+    decision trees and forest governance (AD-DEFI-Tree/RF), dependence-calibrated
+    time-series and spatiotemporal regime inference (Dep-Soft-DEFI-2-ICL), and
+    robust cross-loading latent factor dimensionality selection.
+License: MIT + file LICENSE
+URL: https://github.com/Gabriel-vzh2vs/DEFI-Library
+BugReports: https://github.com/Gabriel-vzh2vs/DEFI-Library/issues
+Encoding: UTF-8
+Roxygen: list(markdown = TRUE)
+Depends:
+    R (>= 4.1.0)
+Imports:
+    graphics,
+    grDevices,
+    stats,
+    utils
+Suggests:
+    mclust,
+    FCPS,
+    cluster,
+    ranger,
+    tibble,
+    ggplot2,
+    knitr,
+    rmarkdown,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+NeedsCompilation: yes
+Config/roxygen2/version: 8.1.2

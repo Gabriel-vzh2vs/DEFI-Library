@@ -1,0 +1,7 @@
+Benchmark,Soft_DEFI_Factor,Canonical_Baseline,Key_Takeaway
+40% Cross-Loading EFA (25 seeds),100.0% Hit (Quad) / 96.0% (POVM),Hard-DEFI: 0.0% (mean m*=6.36),Robust to cross-loadings (r=0.998)
+Pathological Factor Dim (80 trials),100.0% exact m* Hit (MAE=0.00),Parallel Analysis: 53.8%; EGA: 68.8%; MAP: 56.2%,Immune to t3 tails aberrant rows and doublets
+Pathological FA Competitor Bake-Off,100.0% Hit (MAE=0.00) (POVM & Quad),EGA-TMFG: 73.3%; EGA-GLASSO: 53.3%; FA-BIC: 0%,Zero over-extraction under contamination
+Empirical psych::bfi (25 items),m*=5 (Quad exact Big-5 recovery),Parallel/EGA: consistent,Recovers canonical 5-factor structure
+Empirical EGAnet::depression,m*=3 (POVM exact 3-scale) + 0.9431 Aberrant AUC,Parallel/EGA: over-extracts to m=4,Exact 3-scale recovery + aberrant respondent OOD
+Online Streaming Factor Dim (60 streams),97.5% Hit (MAE=0.033) (#1/6),PCA-BIC: 66.7%; Parallel: 37.8%; Kaiser: 33.3%,Tracks factor emergence and collapse under t3 bursts

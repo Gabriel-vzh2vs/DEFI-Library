@@ -1,0 +1,156 @@
+---
+title: "DEFI: Soft-Partitioning, Adaptive KL-POVM, and Six Applied Implementations"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{DEFI: Soft-Partitioning, Adaptive KL-POVM, and Six Applied Implementations}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+library(DEFI)
+```
+
+## 1. Overview & Mathematical Core
+
+The `DEFI` package implements the Double Entropy Fit Index and its
+soft-partitioning extensions in C99 and base R. For a positive-semidefinite
+affinity matrix $\mathbf{W} \in \mathbb{R}^{N \times N}$ with unit diagonal
+and a row-stochastic membership matrix $\mathbf{U} \in [0, 1]^{N \times K}$,
+Soft-DEFI forms the congruence operator
+$\tilde{\mathbf{R}}_c^{(q)} = \mathbf{D}_c^{q/2}\mathbf{W}\mathbf{D}_c^{q/2}$.
+At Rényi order $\alpha = 2$, its spectral collision entropy reduces identically
+to an eigensolver-free $O(K N^2)$ Frobenius purity ratio:
+
+$$H_2(\tilde{\mathbf{R}}_c^{(q)}) = \log_2\!\left(\frac{\big(\sum_i U_{ic}^q\big)^2}{(\mathbf{u}_c^{\circ q})^\top \mathbf{W}^{\circ 2} (\mathbf{u}_c^{\circ q})}\right).$$
+
+---
+
+## 2. Application 1: FCPS Clustering & `optimize_adaptive_kl_povm_defi()`
+
+The two-stage clustering pipeline (`defi_cluster()`) combines:
+
+1. **Stage 1 (`select_scale_soft_defi2()`)**: Within-$K$ ICL covariance
+   profiling with global scale normalization ($H_0 / H_{\mathrm{global}}$) and
+   order-matched Rényi-2 classification entropy.
+2. **Stage 2 (`optimize_adaptive_kl_povm_defi()`)**: Direct simplex refinement
+   weighted by label-free PPC-MMD ($g_{\mathrm{PPC}}$) and SVD-patched
+   positive-degree Ky Fan ($g_{\mathrm{Graph}}$) trust gates, plus an explicit
+   disagreement diagnostic $C = |g_{\mathrm{PPC}} - g_{\mathrm{Graph}}|$.
+
+```{r app-clustering}
+set.seed(42)
+th <- seq(0, 2 * pi, length.out = 90L)[-90L]
+X_ring <- rbind(
+    cbind(2.2 * cos(th), 2.2 * sin(th)) + matrix(rnorm(178, 0, 0.12), 89, 2),
+    matrix(rnorm(120, 0, 0.22), 60, 2)
+)
+y_ring <- c(rep(1L, 89L), rep(2L, 60L))
+
+fit_cl <- defi_cluster(X_ring, max_k = 4L, B_null = 20L, maxit = 120L, seed = 42L)
+fit_cl
+cat(sprintf("DEFI Score = %.2f | Stage-1 ARI = %.3f -> Stage-2 ARI = %.3f\n",
+            fit_cl$defi_score,
+            defi_ari(fit_cl$stage1$classification, y_ring),
+            defi_ari(fit_cl$classification, y_ring)))
+
+# Cluster your own data.frame directly and inspect the tibble + graphics
+fit_iris <- defi_cluster(datasets::iris, max_k = 5L, B_null = 20L, maxit = 100L)
+head(fit_iris$clusters)
+fit_iris$defi_scores_by_k
+plot(fit_iris, type = "all", engine = "base")
+```
+
+---
+
+## 3. Application 2: High-Dimensional & Off-Subspace Anomaly Detection
+
+In high-dimensional low-sample-size ($p \gg N$) or manifold regimes,
+`detect_dim_anomalies_defi()` combines Marchenko-Pastur dual shrinkage,
+Grassmannian tangent alignment, exact $O(N^2)$ leave-one-out Rényi-2
+perturbation $\Delta_i H_2$, and off-subspace orthogonal residual energy.
+
+```{r app-anomaly}
+set.seed(19)
+B <- qr.Q(qr(matrix(rnorm(40), 20, 2)))
+X_in  <- matrix(rnorm(160), 80, 2) %*% t(B) + matrix(rnorm(1600, 0, 0.05), 80, 20)
+X_out <- matrix(rnorm(120, 0, 1.4), 6, 20)
+ad <- detect_dim_anomalies_defi(rbind(X_in, X_out), K_fixed = 1L, seed = 19L)
+ad
+cat(sprintf("Off-subspace OOD ROC-AUC = %.4f\n",
+            defi_roc_auc(ad$score_unified, c(rep(0L, 80L), rep(1L, 6L)))))
+```
+
+---
+
+## 4. Application 3: Streaming Data & Concept Drift
+
+`run_stream_defi()` processes chronological streams in bounded memory using
+damped micro-cluster coresets (`M_max`), exact covariance-corrected RKHS
+squared kernels, and an $O(D)$ dual-timescale Cauchy-Schwarz ($D_{\mathrm{CS}}$)
+drift monitor.
+
+```{r app-streaming}
+set.seed(101)
+X1 <- rbind(cbind(rnorm(90, -3, 0.4), rnorm(90, 0, 0.4)),
+            cbind(rnorm(90,  3, 0.4), rnorm(90, 0, 0.4)))[sample(180L), ]
+X2 <- rbind(cbind(rnorm(60, -3, 0.4), rnorm(60, 0, 0.4)),
+            cbind(rnorm(60,  3, 0.4), rnorm(60, 0, 0.4)),
+            cbind(rnorm(60,  0, 0.4), rnorm(60, 4.5, 0.4)))[sample(180L), ]
+st_fit <- run_stream_defi(rbind(X1, X2), checkpoints = c(180L, 360L),
+                          M_max = 60L, K_grid = 1:4, dcs_R = 64L, seed = 42L)
+st_fit
+```
+
+---
+
+## 5. Application 4: Decision Trees & Forest Governance
+
+`fit_defi_tree()` regulates tree depth locally via an OOB-calibrated
+$K = 1$ vs. $K = 2$ `AD-Soft-DEFI-2-ICL` split gate (requiring no
+cross-validation folds), while `defi_feature_modules()`, `defi_forest_beff()`,
+and `compress_forest_defi()` govern Random Forests.
+
+```{r app-trees}
+set.seed(7)
+X_tr <- matrix(rnorm(150 * 6), 150, 6)
+y_tr <- ifelse(X_tr[, 1] + X_tr[, 2] > 0, "Pos", "Neg")
+tr_ob <- fit_defi_tree(X_tr, factor(y_tr), allow_oblique = TRUE, B_boot = 15L, seed = 7L)
+tr_ob
+```
+
+---
+
+## 6. Application 5: Time Series & Spatiotemporal Regime Inference
+
+`select_ts_defi()` and `select_spatiotemporal_defi()` calibrate effective
+sample size via the Bretherton-Rényi-2 identity
+$N_{\mathrm{eff}}(\mathbf{C}) = 2^{H_2(\mathbf{C})}$ and couple feature
+similarity with Ornstein-Uhlenbeck or Matérn-3/2 Bochner-Schur kernels.
+
+```{r app-spatiotemporal}
+fit_nile <- select_ts_defi(as.numeric(datasets::Nile), max_k = 4L, seed = 42L)
+fit_nile
+cat("Detected break year:", 1870L + which(diff(fit_nile$classification) != 0L), "\n")
+```
+
+---
+
+## 7. Application 6: Latent Factor Analysis
+
+`select_factor_defi()` and `soft_defi_factor_select()` estimate latent factor
+dimensionality under cross-loadings, heavy-tailed Student-$t$ distributions,
+aberrant respondents, and pure zero-factor noise via Spearman-sin copula
+correlation and exact Marchenko-Pastur null gating.
+
+```{r app-factor}
+set.seed(2026)
+L <- matrix(0.0, 15, 3)
+L[1:5, 1] <- 0.78; L[6:10, 2] <- 0.78; L[11:15, 3] <- 0.78
+L[c(1, 6, 11), c(2, 3, 1)] <- 0.35
+X_fa <- matrix(rnorm(300 * 3), 300, 3) %*% t(L) +
+        matrix(rt(300 * 15, df = 3) * 0.35, 300, 15)
+fa_fit <- select_factor_defi(X_fa, max_m = 5L)
+fa_fit
+```

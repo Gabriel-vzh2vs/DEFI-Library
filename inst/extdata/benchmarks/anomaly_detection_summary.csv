@@ -1,0 +1,11 @@
+Benchmark,AD_Soft_DEFI_2_ICL,Canonical_Baseline,Key_Takeaway
+Exp 1: Theoretical Verification (10 Checks),10/10 PASS (max err 5.76e-13),671x slower O(KN^3) eigensolve,Exact PSD LOO PR and i.i.d. parity
+Exp 2A: HDLSS Null (p=10..1500 100 trials),100.0% exact K*=1,Hard-DEFI-2: 0.0% (K=4.2-4.4),Complete HDLSS Type-I null protection
+Exp 2B: HDLSS Signal (p=10..1500 100 trials),100.0% Hit (0.998 ARI),Naive Soft-DEFI: 0.598; MPPCA-ICL: 0.301,Cures high-p distance concentration
+Exp 3: Mixed Intrinsic Dim (60 trials),0.965 ARI (0.956 on 1D+2D+4D UoS),No-Grassmann: 0.286; mclust ICL: 0.931,+0.670 ARI on origin-intersecting UoS
+Exp 4: OOD & Dim Anomalies (80 trials),0.9995 ROC-AUC / 0.9965 PR-AUC,LOF: 0.974; k-NN: 0.945; iForest: 0.766,Universal OOD + 100% K* stability
+Exp 5: Streaming Collapse & Inflation (60 trials),1.0000 AUC / 100% Dir Acc,Marginal Var Monitor: 0.6041 AUC,Detects variance-preserving rank shifts
+Exp 6: Pathological Factor Dim (80 trials),100.0% exact m* Hit (MAE=0.00),Parallel: 53.8%; EGA: 68.8%; MAP: 56.2%,Immune to t3 tails and aberrant rows
+Exp 7A: FCPS Leukemia (7747 genes N=554),K*=3 (0.940 ARI) Singleton AUC 0.9964,LOF: 0.5589 Singleton / 0.2829 Rare,Joint subtype recovery + singleton OOD
+Exp 7C: mclust banknote (N=200 p=6),K*=2 (0.980 ARI) d_eff 3.84 vs 3.04,mclust BIC: K=4 (0.680 ARI),Exact forgery separation + dim inflation
+Bake-Off D: Intrinsic Dim Estimation (45 trials),AD Renyi-2 MP-PR: 0.195 MAE (#1/7),TwoNN: 29.98 MAE; LB: 18.63; PCA90: 53.60,Exact in noisy HDLSS (0.065 MAE)
