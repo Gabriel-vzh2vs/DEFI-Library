@@ -4,7 +4,7 @@
 [![Pure C99 + Base R](https://img.shields.io/badge/Dependencies-Base%20R%20%2B%20C99-2e7d32.svg)](DESCRIPTION)
 
 `DEFI` is a self-contained R package implementing the Double Entropy Fit Index (https://arxiv.org/abs/2611.23523)
-and its soft-partitioning extensions across six applied domains:
+and its soft-partitioning extensions across six applications:
 
 1. **Clustering & Adaptive KL-POVM Refinement**: `defi_cluster()`, `optimize_adaptive_kl_povm_defi()`, `select_scale_soft_defi2()`
 2. **Anomaly Detection**: `detect_dim_anomalies_defi()`, `build_mp_denoised_W()`, `build_grassmann_schur_W()`, `defi_participation_ratio()`
