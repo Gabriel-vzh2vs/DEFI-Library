@@ -103,7 +103,7 @@ predict(tr, X_test)
 ts_fit <- select_ts_defi(as.numeric(datasets::Nile), max_k = 4L)
 st_fit <- select_spatiotemporal_defi(F_mat, coords, max_k = 5L)
 
-# 6. Robust & Cross-Loading Latent Factor Analysis
+# Robust & Cross-Loading Latent Factor Analysis
 fa_fit <- select_factor_defi(X_items, max_m = 6L)
 fa_fit$m_povm
 
