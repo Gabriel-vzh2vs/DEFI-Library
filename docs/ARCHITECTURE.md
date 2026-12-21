@@ -1,4 +1,6 @@
-# DEFI Architecture & Mathematical Reference
+# DEFI Architecture & Mathematical Foundations
+
+More information can be found on the DEFI paper: https://arxiv.org/abs/2611.23523 (paper will be updated once accepted into a journal)
 
 ## 1. Core Mathematical Formulation
 
@@ -15,11 +17,11 @@ $$\tilde{\mathbf{R}}_c^{(q)}(\mathbf{U}) = \mathbf{D}_c^{q/2}\,\mathbf{W}\,\math
 
 Two operator exponents are central to the package:
 
-- **$q = 1$ (Quantum POVM / Kraus Channel)**: $\mathbf{K}_c = \mathbf{D}_c^{1/2}$
+- **$q = 1$ POVM **: $\mathbf{K}_c = \mathbf{D}_c^{1/2}$
   satisfies $\sum_{c=1}^K \mathbf{K}_c^\top \mathbf{K}_c = \mathbf{I}_N$,
   attenuating off-diagonal coherence by the Bhattacharyya coefficient
   $G_{ij}(\mathbf{U}) = \sum_c \sqrt{U_{ic} U_{jc}}$.
-- **$q = 2$ (Quadratic / Fuzzy C-Means Operator)**: Removes the $O(\ln U_{ic})$
+- **$q = 2$ Quadratic**: Removes the $O(\ln U_{ic})$
   boundary cusp of $(\alpha = 1, q = 1)$ so direct Information Bottleneck
   optimization admits calibrated interior soft solutions.
 
@@ -29,7 +31,7 @@ Whenever $\mathbf{W} \succeq 0$ has unit diagonal (guaranteed for convex
 mixtures of Gaussian, Matérn, Ornstein-Uhlenbeck, Grassmannian, and squared
 correlation kernels by Bochner's and Schur's theorems), the congruence operator
 $\tilde{\mathbf{R}}_c^{(q)}$ is PSD and its Rényi-2 collision entropy reduces
-identically to Frobenius purity:
+to Frobenius purity:
 
 $$T_{1,c} = \mathrm{Tr}(\tilde{\mathbf{R}}_c^{(q)}) = \sum_{i=1}^N U_{ic}^q, \qquad
   T_{2,c} = \mathrm{Tr}\!\left((\tilde{\mathbf{R}}_c^{(q)})^2\right) = (\mathbf{u}_c^{\circ q})^\top \mathbf{W}^{\circ 2} (\mathbf{u}_c^{\circ q}),$$
