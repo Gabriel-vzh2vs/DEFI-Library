@@ -129,7 +129,7 @@ programmatically via `defi_benchmarks()`.
 | Streaming & Drift Detection | `Stream-Soft-DEFI-2-ICL` | **0.86 µs/pt**, flat **12 KB** RAM, **1.0000** Split-Drift AUC (3.6 ms) | ADWIN 0.511; Hotelling $T^2$ 0.554; Batch 19.1 GB |
 | Tree Methods & Governance | `AD-DEFI-Tree` / Path-1 `RF` | **97.8%** Null protection (zero CV), 2-leaf WDBC 0.953, 10–15× RF compression | CTree 94.4%; CART 1SE 80.0%; Breiman RF 9,837 lvs |
 | Time Series & Spatiotemporal | `Dep-Soft-DEFI-2-ICL` | **100%** AR(1) Null, **0.950** TS ARI, **1.000** Nile (1898), **0.837** ST ARI | PELT/BOCPD 0% AR(1) Null; Naive i.i.d. DEFI 0.611 ST |
-| Factor Analysis | `select_factor_defi()` | **100%** Hit on 40% cross-loadings and contaminated $t_3$/aberrant items | Parallel Analysis 53.8%; EGA 68.8%; Hard-DEFI 0% |
+| Factor Analysis | `select_factor_defi()` | **100%** Hit on 40% cross-loadings and contaminated $t_3$/aberrant items | Parallel Analysis 53.8%; EGA 68.8%. |
 
 ---
 
