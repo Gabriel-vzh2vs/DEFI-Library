@@ -23,6 +23,8 @@ suppressPackageStartupMessages({
 
 out_data_dir <- "data"
 out_fig_dir  <- "figs"
+dir.create(out_data_dir, recursive = TRUE, showWarnings = FALSE)
+dir.create(out_fig_dir,  recursive = TRUE, showWarnings = FALSE)
 
 source("helpers/Soft_DEFI_Models.R")
 
