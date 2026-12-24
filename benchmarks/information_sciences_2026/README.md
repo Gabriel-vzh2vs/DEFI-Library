@@ -1,9 +1,9 @@
-# Information Sciences (2026) Manuscript Replication Package (`v1.1.0-ins`)
+# Information Sciences (2026) Manuscript Replication Package (`v1.2.0-ins`)
 
 Replication scripts, helper implementations, and full-precision benchmark CSV artifacts for:
 
 > **The Double-Entropy Fit Index (DEFI): A Regularized Information-Theoretic Framework for Partition Selection**  
-> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026; release tag `v1.1.0-ins`).
+> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026; release tag `v1.2.0-ins`).
 
 ## Directory Structure
 
@@ -18,10 +18,10 @@ Replication scripts, helper implementations, and full-precision benchmark CSV ar
 | **Table 7 & Table 8** (Study 2a: Expanded 22-dataset matched-pool CVI benchmark with classical + DBCV, CVNN, 2D Structural Entropy, HDBSCAN, & paired bootstrap CIs) | `scripts/run_expanded_study2b_modern_cvis.R`, `scripts/run_hdbscan_fixed_minpts10.R`, `scripts/run_paired_bootstrap_uncertainty.R` | `data/expanded_22_same_pool_cvis.csv`, `data/expanded_22_paired_bootstrap.csv`, `data/same_profiled_pool_cvis.csv`, `data/hdbscan_fixed_minpts10.csv`, `data/hdbscan_dbcv_tuned.csv`, `data/paired_bootstrap_uncertainty.csv` |
 | **Table 9** (Study 2b: Direct boundary refinement audit across four regimes) | `scripts/run_audit_and_modern_hc.R`, `scripts/run_simplex_and_polish_fig.R` | `data/audit_refinement_four_regimes.csv`, `data/simplex_refinement_results.csv` |
 | **Table 10 & Appendix Table G.1** (Study 2c: Modern frozen-weight DEFI-HC, equivalence audit, & $K=2$ pillar diagnosis) | `scripts/run_audit_and_modern_hc.R`, `scripts/run_anchor_and_hc_diagnostics.R` | `data/defi_hc_modern_study2c.csv`, `data/defi_hc_modern_tableG1.csv`, `data/audit_criterion_equivalence.csv`, `data/defi_hc_collapse_diagnosis.csv` |
-| **Figure 3, Tables 11–12 & Appendix Tables G.2, G.4** (Study 3a/3b: DEFI-DR dimensionality, unfolding, & Target Macro-F1) | `scripts/run_modern_study3_dr.R`, `scripts/regenerate_fig3_defi_dr.R` | `data/study3a_per_dataset.csv`, `data/study3a_summary_ref19.csv`, `data/study3a_summary_uci7.csv`, `data/study3b_manifold_unfolding.csv`, `figs/defi_isomap_selection_motif.pdf` |
+| **Figure 3, Tables 11–12 & Appendix Tables G.2, G.4** (Study 3a/3b: DEFI-DR dimensionality, unfolding, & Target Macro-F1) | `scripts/run_modern_study3_dr.R`, `scripts/regenerate_fig3_defi_dr.R` | `data/study3a_per_dataset.csv`, `data/study3a_summary_ref19.csv`, `data/study3a_summary_uci7.csv`, `data/study3b_manifold_unfolding.csv`, `data/study3b_target_macro_f1.csv`, `data/fig3_defi_dr_pillars.csv`, `figs/defi_isomap_selection_motif.pdf` |
 | **Table 13 & Figure 4** (Study 4a: Grouped criterion ablation, weight-freezing audit, & entropy-component diagnostic) | `scripts/run_revisions_benchmarks.R` (data), `scripts/run_simplex_and_polish_fig.R` (polished Figure 4) | `data/grouped_criterion_ablation.csv`, `data/weight_freezing_audit.csv`, `data/entropy_component_diagnostic.csv`, `figs/fig_entropy_component_diagnostic.pdf` |
 | **Table 14** (Study 4a: Stability anchor $Y$ sensitivity audit across 7 configurations) | `scripts/run_anchor_and_hc_diagnostics.R` | `data/anchor_sensitivity_audit.csv` |
-| **Table 15 & Appendix Figure G.1** (Study 4b: Frozen-weight 3D optimizer/homotopy ablation & multi-topology Sobol GSA around $\boldsymbol{\omega}_0$) | `scripts/run_frozen_study4b_and_sobol.R` | `data/study4b_frozen_optimizer_ablation.csv`, `data/sobol_frozen_multitopology.csv`, `figs/fig_sobol_ari_master.pdf` |
+| **Table 15 & Appendix Figure G.1** (Study 4b: Frozen-weight 3D optimizer/homotopy ablation & multi-topology Sobol GSA around $\boldsymbol{\omega}_0$) | `scripts/run_frozen_study4b_and_sobol.R` | `data/study4b_frozen_optimizer_ablation.csv`, `data/sobol_frozen_multitopology.csv`, `figs/fig_sobol_ari_master.pdf`, `figs/cmaes_trajectory_twodiamonds.pdf` |
 
 ## Quick Verification
 

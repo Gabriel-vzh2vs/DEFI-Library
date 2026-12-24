@@ -1,18 +1,8 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# Script 3: Frozen-Weight Study 4b Optimizer/Homotopy Ablation &
-#           Multi-Topology Sobol Global Sensitivity Analysis around omega_0
-# =============================================================================
-# Replaces legacy 15-parameter Study 4b and single-dataset legacy Sobol figure:
-#   Part A: Evaluates GMM (BIC), DEFI-Fixed, Uniform Random Search (b=100),
-#           DEFI-CMA-ES (No Smooth-K, b=100), and DEFI-CMA-ES (Full Homotopy,
-#           b=100) across 20 seeds strictly on the recommended frozen-weight
-#           3D geometry space psi = (K_tilde, sigma_rel, r_ms) with ZERO
-#           penalty-weight search and ZERO topological pre-conditioning.
-#   Part B: Runs Saltelli-Jansen QMC Sobol global sensitivity analysis around
-#           the actual frozen defaults omega_0 across 4 diverse topologies
-#           (TwoDiamonds, Tetra, Overlap_Mock, Banknote) for BOTH ARI and K_hat,
-#           and regenerates figs/fig_sobol_ari_master.pdf.
+# Script 3: Frozen-Weight Study 4b Optimizer/Homotopy Ablation,
+#           True QMC Multi-Topology Sobol GSA around omega_0 (Figure G.1),
+#           and Frozen-Weight 3D CMA-ES Homotopy Trajectory (Figure 2)
 # =============================================================================
 
 suppressPackageStartupMessages({
@@ -22,6 +12,7 @@ suppressPackageStartupMessages({
   library(FCPS)
   library(mlbench)
   library(sensitivity)
+  library(randtoolbox)
   library(ggplot2)
   library(patchwork)
 })
@@ -159,7 +150,6 @@ ds_list <- list(
 
 all_models <- c("EII","VII","EEI","VEI","EVI","VVI","EEE","EVE","VEE","VVE","EEV","VEV","VVV")
 
-# Precompute profiled ICL pools & anchors
 pools <- list()
 for (dn in names(ds_list)) {
   X <- ds_list[[dn]]$X; y <- ds_list[[dn]]$y; N <- nrow(X); P <- ncol(X)
@@ -212,7 +202,7 @@ eval_frozen_geom <- function(pl, k_int, sig_m, ms_r) {
 }
 
 run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
-                       budget = 100L, seed = 42L) {
+                       budget = 100L, seed = 42L, trace = FALSE) {
   mode <- match.arg(mode)
   set.seed(seed)
   k_min <- min(pl$k_vals); k_max <- max(pl$k_vals)
@@ -271,17 +261,24 @@ run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
   m <- c(0.45, (0.80 - 0.40) / 1.40, 0.50); sigma <- 0.28
   C <- diag(d); pc <- rep(0, d); ps <- rep(0, d)
   n_gen <- as.integer(floor(budget / lam))
+  hist_list <- list()
   for (g in seq_len(n_gen)) {
     eig <- eigen(0.5 * (C + t(C)), symmetric = TRUE)
     Dv <- sqrt(pmax(eig$values, 1e-12)); Bm <- eig$vectors
     inv_sqrt_C <- Bm %*% diag(1 / Dv, d) %*% t(Bm)
     Z <- matrix(rnorm(d * lam), d, lam); Y <- Bm %*% (Dv * Z)
-    Xp <- matrix(0, d, lam); fvals <- numeric(lam)
+    Xp <- matrix(0, d, lam); fvals <- numeric(lam); pts_phys <- matrix(0, lam, d)
     for (j in seq_len(lam)) {
       u <- pmin(pmax(m + sigma * Y[, j], 0), 1); Xp[, j] <- u
-      ev <- eval_pt(lo + u * (hi - lo), smooth_k = smooth_flag)
+      th <- lo + u * (hi - lo); pts_phys[j, ] <- th
+      ev <- eval_pt(th, smooth_k = smooth_flag)
       fvals[j] <- ev$obj
       if (ev$obj_int < best_val) { best_val <- ev$obj_int; best_k <- ev$k_dec }
+    }
+    if (trace) {
+      hist_list[[g]] <- list(gen = g, mean_phys = lo + m * (hi - lo),
+                             sigma = sigma, C = C, lo = lo, hi = hi,
+                             pts = pts_phys, best_k = best_k, best_val = best_val)
     }
     ord <- order(fvals); m_old <- m
     m <- as.vector(Xp[, ord[seq_len(mu)], drop = FALSE] %*% wts)
@@ -294,66 +291,61 @@ run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
          cmu * (art %*% diag(wts, mu) %*% t(art))
     sigma <- min(max(sigma * exp((cs / damps) * (sqrt(sum(ps^2)) / chiN - 1)), 1e-4), 1.0)
   }
-  list(K_hat = best_k, val = best_val, ARI = adjustedRandIndex(pl$prof_cls[[as.character(best_k)]], pl$y))
+  list(K_hat = best_k, val = best_val,
+       ARI = adjustedRandIndex(pl$prof_cls[[as.character(best_k)]], pl$y),
+       history = hist_list)
 }
 
 study4b_ds <- c("WellSep_Mock", "TwoDiamonds", "Target", "Overlap_Mock", "Chainlink", "Atom", "Thyroid")
 s4b_rows <- list()
 for (dn in study4b_ds) {
   pl <- pools[[dn]]; kt <- length(unique(pl$y))
-  # BIC profiled
   k_bic <- pl$k_vals[which.max(pl$prof_bic)]
   ari_bic <- adjustedRandIndex(pl$prof_cls[[as.character(k_bic)]], pl$y)
-  # DEFI-Fixed profiled
   sc_fix <- vapply(pl$k_vals, function(kk) eval_frozen_geom(pl, kk, 0.80, 0.50), numeric(1))
   k_fix <- pl$k_vals[which.min(sc_fix)]
   ari_fix <- adjustedRandIndex(pl$prof_cls[[as.character(k_fix)]], pl$y)
 
-  # 20-seed stochastic runs for Random, No Smooth-K, Full Homotopy (budget = 100)
   res_rnd <- lapply(seeds_20, function(sd) run_3d_opt(pl, "random", 100L, sd))
   res_nos <- lapply(seeds_20, function(sd) run_3d_opt(pl, "cmaes_nosmooth", 100L, sd))
   res_ful <- lapply(seeds_20, function(sd) run_3d_opt(pl, "cmaes_smooth", 100L, sd))
 
-  # Compute exact global optimum of 3D frozen objective on a dense reference grid to measure optimizer shortfall
-  vals_ful <- vapply(res_ful, `[[`, numeric(1), "val")
-  vals_nos <- vapply(res_nos, `[[`, numeric(1), "val")
-  vals_rnd <- vapply(res_rnd, `[[`, numeric(1), "val")
-  aris_ful <- vapply(res_ful, `[[`, numeric(1), "ARI")
-  aris_nos <- vapply(res_nos, `[[`, numeric(1), "ARI")
-  aris_rnd <- vapply(res_rnd, `[[`, numeric(1), "ARI")
-
   s4b_rows[[length(s4b_rows)+1]] <- data.frame(
     Dataset = dn, K_true = kt,
     BIC_ARI = ari_bic, DEFI_Fixed_ARI = ari_fix,
-    Random_ARI = mean(aris_rnd), Random_SD = sd(aris_rnd), Random_Obj = mean(vals_rnd),
-    NoSmooth_ARI = mean(aris_nos), NoSmooth_SD = sd(aris_nos), NoSmooth_Obj = mean(vals_nos),
-    FullCMA_ARI = mean(aris_ful), FullCMA_SD = sd(aris_ful), FullCMA_Obj = mean(vals_ful),
+    Random_ARI = mean(vapply(res_rnd, `[[`, numeric(1), "ARI")),
+    Random_SD  = sd(vapply(res_rnd, `[[`, numeric(1), "ARI")),
+    Random_Obj = mean(vapply(res_rnd, `[[`, numeric(1), "val")),
+    NoSmooth_ARI = mean(vapply(res_nos, `[[`, numeric(1), "ARI")),
+    NoSmooth_SD  = sd(vapply(res_nos, `[[`, numeric(1), "ARI")),
+    NoSmooth_Obj = mean(vapply(res_nos, `[[`, numeric(1), "val")),
+    FullCMA_ARI = mean(vapply(res_ful, `[[`, numeric(1), "ARI")),
+    FullCMA_SD  = sd(vapply(res_ful, `[[`, numeric(1), "ARI")),
+    FullCMA_Obj = mean(vapply(res_ful, `[[`, numeric(1), "val")),
     stringsAsFactors = FALSE
   )
 }
 s4b_df <- do.call(rbind, s4b_rows)
 write.csv(s4b_df, "data/study4b_frozen_optimizer_ablation.csv", row.names = FALSE)
-print(s4b_df[, c("Dataset","BIC_ARI","DEFI_Fixed_ARI","Random_ARI","NoSmooth_ARI","FullCMA_ARI","FullCMA_SD","Random_Obj","NoSmooth_Obj","FullCMA_Obj")], digits = 4, row.names = FALSE)
-cat(sprintf("Mean (6 Study 4 syn): BIC=%.4f | Fixed=%.4f | Rand=%.4f | NoSmooth=%.4f | FullCMA=%.4f\n",
-    mean(s4b_df$BIC_ARI[1:6]), mean(s4b_df$DEFI_Fixed_ARI[1:6]),
-    mean(s4b_df$Random_ARI[1:6]), mean(s4b_df$NoSmooth_ARI[1:6]), mean(s4b_df$FullCMA_ARI[1:6])))
-cat(sprintf("Mean (All 7 +Thyroid): BIC=%.4f | Fixed=%.4f | Rand=%.4f | NoSmooth=%.4f | FullCMA=%.4f\n",
-    mean(s4b_df$BIC_ARI), mean(s4b_df$DEFI_Fixed_ARI),
-    mean(s4b_df$Random_ARI), mean(s4b_df$NoSmooth_ARI), mean(s4b_df$FullCMA_ARI)))
+for (i in seq_len(nrow(s4b_df))) {
+  r <- s4b_df[i, ]
+  cat(sprintf("%-12s | BIC=%.4f | Fix=%.4f | Rnd=%.4f±%.3f | NoS=%.4f±%.3f | Full=%.4f±%.3f\n",
+      r$Dataset, r$BIC_ARI, r$DEFI_Fixed_ARI, r$Random_ARI, r$Random_SD,
+      r$NoSmooth_ARI, r$NoSmooth_SD, r$FullCMA_ARI, r$FullCMA_SD))
+}
 
 # =============================================================================
-# PART B: Multi-Topology Sobol Global Sensitivity Analysis Around Frozen omega_0
+# PART B: True Sobol QMC Multi-Topology Sensitivity Around Frozen omega_0
 # =============================================================================
-cat("\n=== PART B: Multi-Topology Sobol GSA Around Frozen Defaults omega_0 ===\n")
-sobol_ds <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Banknote")
+cat("\n=== PART B: True QMC Sobol GSA (randtoolbox::sobol, N_qmc = 1024, 9,216 evals/dataset) ===\n")
+# Four non-degenerate topologies for Sobol variance decomposition + Banknote for plateau check
+sobol_ds_all <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid", "Banknote")
+sobol_ds_var <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid")
 
-# Precompute terms on a fine sigma_rel grid (0.40..1.40 step 0.02 -> 51 levels)
-# so 5,000 Sobol evaluations execute in <1 second with exact scoring!
 sig_grid <- seq(0.40, 1.40, by = 0.02)
 sobol_cache <- list()
-for (dn in sobol_ds) {
+for (dn in sobol_ds_all) {
   pl <- pools[[dn]]
-  # Store array: [sig_idx, k_idx, term_idx]
   n_s <- length(sig_grid); n_k <- length(pl$k_vals)
   dH_m <- matrix(0, n_s, n_k); HN_m <- matrix(0, n_s, n_k)
   fl_m <- matrix(0, n_s, n_k); fr_m <- matrix(0, n_s, n_k); gr_m <- matrix(0, n_s, n_k)
@@ -379,7 +371,6 @@ for (dn in sobol_ds) {
                             mi = mi_v, ari = ari_v)
 }
 
-# Parameters swept symmetrically around frozen omega_0 (with +/- 60-80% wide domain)
 param_names <- c("a1", "a2", "b", "c_N", "eta", "sigma_rel", "g_bal")
 param_def   <- c(1.00, 0.35, 0.25, 0.16, 0.50, 0.80, 2.00)
 param_lo    <- c(0.40, 0.05, 0.00, 0.02, 0.10, 0.40, 0.50)
@@ -403,32 +394,32 @@ eval_sobol_matrix <- function(Xmat, sc) {
   list(ARI = out_ari, K_hat = out_k)
 }
 
-set.seed(2026)
-N_sob <- 600L
-X1 <- as.data.frame(sapply(seq_along(param_names), function(j) runif(N_sob, param_lo[j], param_hi[j])))
-X2 <- as.data.frame(sapply(seq_along(param_names), function(j) runif(N_sob, param_lo[j], param_hi[j])))
+# True 14-dimensional Sobol QMC sequence (randtoolbox::sobol)
+N_sob <- 1024L
+Q_raw <- randtoolbox::sobol(n = N_sob, dim = 2L * length(param_names), scrambling = 0L)
+X1 <- as.data.frame(sapply(seq_along(param_names), function(j) param_lo[j] + Q_raw[, j] * (param_hi[j] - param_lo[j])))
+X2 <- as.data.frame(sapply(seq_along(param_names), function(j) param_lo[j] + Q_raw[, length(param_names) + j] * (param_hi[j] - param_lo[j])))
 names(X1) <- param_names; names(X2) <- param_names
 
 sob_rows <- list()
-for (dn in sobol_ds) {
+for (dn in sobol_ds_all) {
   sc <- sobol_cache[[dn]]
-  # Run soboljansen for both ARI and K_hat
+  set.seed(2026L)
   sb_obj <- soboljansen(model = NULL, X1 = X1, X2 = X2, nboot = 200, conf = 0.95)
   ev <- eval_sobol_matrix(as.matrix(sb_obj$X), sc)
 
   sb_ari <- sb_obj; tell(sb_ari, ev$ARI)
   sb_k   <- sb_obj; tell(sb_k,   ev$K_hat)
 
-  # Handle zero-variance datasets gracefully (e.g., if ARI or K is constant across entire wide box)
   extract_t <- function(obj, metric_nm) {
     S1 <- obj$S; ST <- obj$T
-    s1_v <- ifelse(is.finite(S1$original), pmax(0, S1$original), 0)
-    st_v <- ifelse(is.finite(ST$original), pmax(0, ST$original), 0)
-    st_lo <- ifelse(is.finite(ST$`min. c.i.`), pmax(0, ST$`min. c.i.`), 0)
-    st_hi <- ifelse(is.finite(ST$`max. c.i.`), pmin(1, ST$`max. c.i.`), 0)
     data.frame(
-      Dataset = dn, Metric = metric_nm, Parameter = param_names,
-      S1 = s1_v, ST = st_v, ST_Lo = st_lo, ST_Hi = st_hi,
+      Dataset = dn, Included_In_Mean = (dn %in% sobol_ds_var),
+      Metric = metric_nm, Parameter = param_names,
+      S1 = ifelse(is.finite(S1$original), S1$original, 0),
+      ST = ifelse(is.finite(ST$original), ST$original, 0),
+      ST_Lo = ifelse(is.finite(ST$`min. c.i.`), pmax(0, ST$`min. c.i.`), 0),
+      ST_Hi = ifelse(is.finite(ST$`max. c.i.`), ST$`max. c.i.`, 0),
       Var_Output = var(obj$y),
       stringsAsFactors = FALSE
     )
@@ -439,29 +430,31 @@ for (dn in sobol_ds) {
 sob_df <- do.call(rbind, sob_rows)
 write.csv(sob_df, "data/sobol_frozen_multitopology.csv", row.names = FALSE)
 
-# Aggregate mean ST across the 4 topologies (and print per-dataset output variance)
-cat("--- Output variance across wide Sobol parameter box ---\n")
-for (dn in sobol_ds) {
-  va <- sob_df$Var_Output[sob_df$Dataset == dn & sob_df$Metric == "ARI"][1]
-  vk <- sob_df$Var_Output[sob_df$Dataset == dn & sob_df$Metric == "K_hat"][1]
-  cat(sprintf("  %-13s: Var(ARI)=%.5f | Var(K_hat)=%.4f\n", dn, va, vk))
+cat("--- Per-dataset output variance & max raw ST (9,216 QMC evals/dataset) ---\n")
+for (dn in sobol_ds_all) {
+  s_a <- sob_df[sob_df$Dataset == dn & sob_df$Metric == "ARI", ]
+  s_k <- sob_df[sob_df$Dataset == dn & sob_df$Metric == "K_hat", ]
+  cat(sprintf("  %-13s (in_mean=%-5s): Var(ARI)=%.5f (max ST=%.3f) | Var(K)=%.4f (max ST=%.3f)\n",
+      dn, s_a$Included_In_Mean[1], s_a$Var_Output[1], max(s_a$ST), s_k$Var_Output[1], max(s_k$ST)))
 }
-cat("\n--- Mean Total-Order Sobol ST across 4 Topologies ---\n")
+
+cat("\n--- Mean Total-Order Sobol ST across 4 Non-Degenerate Topologies (TwoDiamonds, Tetra, Overlap_Mock, Thyroid) ---\n")
+sob_nondeg <- sob_df[sob_df$Included_In_Mean, ]
 for (mt in c("K_hat", "ARI")) {
-  sub <- sob_df[sob_df$Metric == mt, ]
+  sub <- sob_nondeg[sob_nondeg$Metric == mt, ]
   agg <- aggregate(ST ~ Parameter, data = sub, FUN = mean)
   agg <- agg[order(-agg$ST), ]
   cat("Metric:", mt, "\n")
   print(agg, digits = 3, row.names = FALSE)
 }
 
-# Univariate plateau sweeps around actual frozen omega_0 across the 4 topologies
+# Univariate plateau sweeps around actual frozen omega_0 across all 5 datasets
 sweep_rows <- list()
 for (j in seq_along(param_names)) {
   grid_j <- seq(param_lo[j], param_hi[j], length.out = 31)
   Xmat <- matrix(rep(param_def, each = length(grid_j)), nrow = length(grid_j))
   Xmat[, j] <- grid_j
-  for (dn in sobol_ds) {
+  for (dn in sobol_ds_all) {
     ev <- eval_sobol_matrix(Xmat, sobol_cache[[dn]])
     sweep_rows[[length(sweep_rows)+1]] <- data.frame(
       Dataset = dn, Parameter = param_names[j], Val = grid_j,
@@ -472,15 +465,15 @@ for (j in seq_along(param_names)) {
 }
 sw_df <- do.call(rbind, sweep_rows)
 
-# Build publication-grade replacement for figs/fig_sobol_ari_master.pdf
+# Regenerate Figure G.1 (figs/fig_sobol_ari_master.pdf)
 p_labels <- c(
   a1 = "a[1]~(Spectral)", a2 = "a[2]~(Coding)", b = "b~(Relevance)",
   c_N = "c[N]~(Complexity)", eta = "eta~(Norm.~Cut)",
   sigma_rel = "sigma[rel]~(Bandwidth)", g_bal = "gamma[bal]~(Balance)"
 )
-sob_agg <- aggregate(ST ~ Metric + Parameter, data = sob_df, FUN = mean)
+sob_agg <- aggregate(ST ~ Metric + Parameter, data = sob_nondeg, FUN = mean)
 sob_agg$MetricLabel <- ifelse(sob_agg$Metric == "K_hat", "Selected Order (K-hat)", "Clustering Accuracy (ARI)")
-ord_p <- aggregate(ST ~ Parameter, data = sob_df[sob_df$Metric == "K_hat", ], FUN = mean)
+ord_p <- aggregate(ST ~ Parameter, data = sob_nondeg[sob_nondeg$Metric == "K_hat", ], FUN = mean)
 ord_p <- ord_p$Parameter[order(ord_p$ST)]
 sob_agg$Parameter <- factor(sob_agg$Parameter, levels = ord_p)
 
@@ -490,13 +483,13 @@ p_top <- ggplot(sob_agg, aes(x = ST, y = Parameter, fill = MetricLabel)) +
             position = position_dodge(width = 0.72), hjust = -0.15, size = 2.8) +
   scale_y_discrete(labels = parse(text = p_labels[levels(sob_agg$Parameter)])) +
   scale_fill_manual(values = c("Selected Order (K-hat)" = "#1D4ED8", "Clustering Accuracy (ARI)" = "#D97706")) +
-  coord_cartesian(xlim = c(0, max(sob_agg$ST) * 1.25)) +
-  labs(title = "(A) Multi-Topology Sobol Total-Order Sensitivity (Mean ST across 4 Datasets)",
-       subtitle = "Saltelli-Jansen QMC around frozen defaults omega_0 (TwoDiamonds, Tetra, Overlap_Mock, Banknote; 5,400 evals/dataset)",
+  coord_cartesian(xlim = c(0, max(sob_agg$ST) * 1.24)) +
+  labs(title = "(A) Multi-Topology Sobol Total-Order Sensitivity (Mean ST across 4 Non-Degenerate Datasets)",
+       subtitle = "Sobol QMC (randtoolbox, N=1,024; 9,216 evals/dataset) on TwoDiamonds, Tetra, Overlap_Mock, & Thyroid",
        x = "Mean Total-Order Sobol Index (ST)", y = NULL, fill = "Endpoint") +
   theme_minimal(base_size = 9.5) +
   theme(legend.position = "top", panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 10.5))
+        plot.title = element_text(face = "bold", size = 10.2))
 
 sw_sub <- sw_df[sw_df$Parameter %in% c("c_N", "a1", "a2", "sigma_rel", "eta", "b"), ]
 sw_sub$ParamFac <- factor(sw_sub$Parameter,
@@ -510,17 +503,110 @@ p_bot <- ggplot(sw_sub, aes(x = Val, y = ARI, color = Dataset)) +
   geom_vline(aes(xintercept = Default), linetype = "dotted", color = "black", linewidth = 0.7) +
   facet_wrap(~ ParamFac, scales = "free_x", ncol = 3) +
   scale_color_manual(values = c(TwoDiamonds = "#1D4ED8", Tetra = "#059669",
-                                Overlap_Mock = "#D97706", Banknote = "#7C3AED")) +
-  coord_cartesian(ylim = c(0.45, 1.03)) +
+                                Overlap_Mock = "#D97706", Thyroid = "#DC2626", Banknote = "#7C3AED")) +
+  coord_cartesian(ylim = c(0.40, 1.03)) +
   labs(title = "(B) Univariate Stability Plateaus Around Frozen Operating Point omega_0 (Dotted Vertical Lines)",
+       subtitle = "Banknote is shown for plateau reference (near-constant Var(ARI) = 0.002 across the full box; excluded from Panel A ratio average)",
        x = "Parameter Value", y = "Adjusted Rand Index (ARI)", color = "Dataset") +
   theme_minimal(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank(),
         strip.text = element_text(face = "bold", size = 8.2),
-        plot.title = element_text(face = "bold", size = 10.5))
+        plot.title = element_text(face = "bold", size = 10.2))
 
 fig_comb <- p_top / p_bot + plot_layout(heights = c(1.05, 1.45))
-pdf("figs/fig_sobol_ari_master.pdf", width = 10.0, height = 8.2)
+pdf("figs/fig_sobol_ari_master.pdf", width = 10.2, height = 8.4)
 print(fig_comb)
 dev.off()
-cat("Regenerated figs/fig_sobol_ari_master.pdf successfully!\n")
+cat("Regenerated QMC figs/fig_sobol_ari_master.pdf successfully!\n")
+
+# =============================================================================
+# PART C: Regenerate Figure 2 (figs/cmaes_trajectory_twodiamonds.pdf)
+#         Strictly on Frozen-Weight 3D CMA-ES Domain (b = 100, sigma_rel in [0.40, 1.80])
+# =============================================================================
+cat("\n=== PART C: Regenerating Figure 2 (Frozen-Weight 3D CMA-ES, b = 100, sigma_rel in [0.40, 1.80]) ===\n")
+pl_td <- pools[["TwoDiamonds"]]
+tr_res <- run_3d_opt(pl_td, "cmaes_smooth", budget = 100L, seed = 42L, trace = TRUE)
+
+# Evaluate surrogate contour grid over K_tilde in [2, 8] x sigma_rel in [0.40, 1.80] at r_ms = 0.50
+kt_g <- seq(2.0, 8.0, length.out = 61)
+sr_g <- seq(0.40, 1.80, length.out = 29)
+# Precompute exact integer K objectives along sr_g
+int_mat <- matrix(0, length(sr_g), length(pl_td$k_vals))
+for (si in seq_along(sr_g)) {
+  W_lap <- build_ms_W_cpp(pl_td$dsq, pl_td$sb, sr_g[si], 0.50, 0.0)
+  deg <- rowSums(W_lap); W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
+  Hg <- log2((as.numeric(pl_td$N)^2) / sum(W2))
+  for (ki in seq_along(pl_td$k_vals)) {
+    kk <- pl_td$k_vals[ki]; cl <- pl_td$prof_cls[[as.character(kk)]]
+    tr <- eval_defi_terms_cpp(W2, W_lap, deg, as.integer(cl), Hg)
+    mi <- pl_td$prof_mi[[as.character(kk)]]
+    dim_t <- (0.16 + 0.04 * log(max(pl_td$P, 2)) / log(max(pl_td$N, 3))) * tr["K"]
+    int_mat[si, ki] <- as.numeric(1.0 * tr["dH_sn"] + 0.35 * tr["H_N"] - 0.25 * mi + dim_t +
+                                  2.0 * tr["om_floor"] + 2.0 * tr["om_frag"] + 0.50 * tr["om_graph"])
+  }
+}
+grid_df <- expand.grid(kt = kt_g, sr = sr_g)
+grid_df$J <- mapply(function(kt, sr) {
+  si <- which.min(abs(sr_g - sr))
+  k_fl <- max(2L, min(8L, as.integer(floor(kt))))
+  k_ce <- max(2L, min(8L, as.integer(ceiling(kt))))
+  wk <- kt - k_fl
+  (1 - wk) * int_mat[si, k_fl - 1L] + wk * int_mat[si, k_ce - 1L]
+}, grid_df$kt, grid_df$sr)
+
+# Pick 3 representative generations (Gen 1, Gen 5, Gen 12)
+gens_show <- c(1L, 5L, length(tr_res$history))
+make_ellipse <- function(h) {
+  # 2D marginal (K_tilde, sigma_rel) covariance ellipse in physical coordinates
+  sc_vec <- (h$hi[1:2] - h$lo[1:2])
+  Sig_phys <- diag(sc_vec) %*% ((h$sigma^2) * h$C[1:2, 1:2]) %*% diag(sc_vec)
+  ev <- eigen(0.5 * (Sig_phys + t(Sig_phys)), symmetric = TRUE)
+  ang <- seq(0, 2 * pi, length.out = 100)
+  circ <- rbind(cos(ang), sin(ang))
+  ell <- t(ev$vectors %*% diag(sqrt(pmax(ev$values, 1e-8)), 2) %*% circ)
+  data.frame(kt = pmin(pmax(h$mean_phys[1] + ell[, 1], 2.0), 8.0),
+             sr = pmin(pmax(h$mean_phys[2] + ell[, 2], 0.40), 1.80))
+}
+
+top_panels <- list(); bot_panels <- list()
+cols_cls <- c("#1D4ED8", "#DC2626", "#059669", "#D97706", "#7C3AED", "#0891B2", "#BE185D", "#475569")
+for (idx in seq_along(gens_show)) {
+  g <- gens_show[idx]; h <- tr_res$history[[g]]
+  ell_df <- make_ellipse(h)
+  pts_g  <- data.frame(kt = h$pts[, 1], sr = h$pts[, 2])
+  k_cur  <- max(2L, min(8L, as.integer(round(h$mean_phys[1]))))
+  cl_cur <- pl_td$prof_cls[[as.character(k_cur)]]
+  ari_cur <- adjustedRandIndex(cl_cur, pl_td$y)
+
+  mean_df <- data.frame(mx = h$mean_phys[1], my = h$mean_phys[2])
+  top_panels[[idx]] <- ggplot() +
+    geom_raster(data = grid_df, aes(x = kt, y = sr, fill = J), interpolate = TRUE) +
+    geom_contour(data = grid_df, aes(x = kt, y = sr, z = J), color = "white", alpha = 0.45, linewidth = 0.3, bins = 10) +
+    geom_path(data = ell_df, aes(x = kt, y = sr), color = "#F97316", linetype = "dashed", linewidth = 0.85) +
+    geom_point(data = pts_g, aes(x = kt, y = sr), color = "black", fill = "white", shape = 21, size = 1.6) +
+    geom_point(data = mean_df, aes(x = mx, y = my), color = "#DC2626", shape = 18, size = 3.2) +
+    scale_fill_viridis_c(option = "mako", direction = -1, name = expression(tilde(J)[DEFI])) +
+    coord_cartesian(xlim = c(2.0, 8.0), ylim = c(0.40, 1.80)) +
+    labs(title = sprintf("Gen %d: K~ = %.2f, sigma_rel = %.2f", g, h$mean_phys[1], h$mean_phys[2]),
+         x = expression("Relaxed Cluster Count " * tilde(K)),
+         y = if (idx == 1L) expression("Bandwidth Scale " * sigma[rel]) else NULL) +
+    theme_bw(base_size = 8.5) +
+    theme(legend.position = if (idx == 3L) "right" else "none",
+          panel.grid = element_blank(), plot.title = element_text(face = "bold", size = 8.8))
+
+  df_sc <- data.frame(x1 = pl_td$X[, 1], x2 = pl_td$X[, 2], cl = factor(cl_cur))
+  bot_panels[[idx]] <- ggplot(df_sc, aes(x = x1, y = x2, color = cl)) +
+    geom_point(size = 0.8, alpha = 0.85) +
+    scale_color_manual(values = cols_cls[seq_len(k_cur)], guide = "none") +
+    labs(title = sprintf("Decoded GMM (K = %d, ARI = %.3f)", k_cur, ari_cur),
+         x = "Feature 1", y = if (idx == 1L) "Feature 2" else NULL) +
+    theme_bw(base_size = 8.5) +
+    theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 8.8))
+}
+
+fig2 <- (top_panels[[1]] | top_panels[[2]] | top_panels[[3]]) /
+        (bot_panels[[1]] | bot_panels[[2]] | bot_panels[[3]])
+pdf("figs/cmaes_trajectory_twodiamonds.pdf", width = 10.6, height = 5.6)
+print(fig2)
+dev.off()
+cat("Regenerated Figure 2 (figs/cmaes_trajectory_twodiamonds.pdf) within sigma_rel in [0.40, 1.80], b = 100!\n")

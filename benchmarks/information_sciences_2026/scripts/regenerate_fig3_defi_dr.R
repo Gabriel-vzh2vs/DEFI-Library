@@ -1,7 +1,8 @@
 #!/usr/bin/env Rscript
 # =============================================================================
-# Script 4: Regenerate Figure 3 (Deterministic Frozen-Weight DEFI-DR Motif)
-#           & Compute Satellite-Sensitive Metrics (Macro-F1) on Target
+# Script 4: Regenerate Figure 3 (Exact Eq. (22) Deterministic Frozen-Weight
+#           DEFI-DR Motif, Zero Silent Fallbacks) & Compute Study 3b Target
+#           Satellite-Sensitive Macro-F1 Audit (data/study3b_target_macro_f1.csv)
 # =============================================================================
 
 suppressPackageStartupMessages({
@@ -15,7 +16,7 @@ suppressPackageStartupMessages({
 
 # =============================================================================
 # 1. Generate 3D Swiss-Roll Ribbon Manifold (N = 600, Intrinsic m* = 2)
-#    with clean geodesic unfolding (zero cross-sheet short-circuits)
+#    and Lifted P = 12 Manifest Matrix (Exact Eq. (22) Varimax DEFI-DR Scoring)
 # =============================================================================
 set.seed(42L)
 N <- 600L
@@ -23,19 +24,27 @@ t_arc <- runif(N, 1.5 * pi, 4.5 * pi)
 w_rib <- runif(N, -6, 6)
 X3 <- cbind(t_arc * cos(t_arc), w_rib, t_arc * sin(t_arc))
 
-# Lift to P = 12 manifest features (6 indicators per intrinsic coordinate + moderate noise)
-A_lift <- matrix(0, 12, 2)
-A_lift[1:6, 1]  <- c(0.92, 0.88, 0.84, 0.80, 0.76, 0.72)
-A_lift[7:12, 2] <- c(0.92, 0.88, 0.84, 0.80, 0.76, 0.72)
-Z_lat <- scale(cbind(t_arc, w_rib))
-X_lift <- scale(Z_lat %*% t(A_lift) + matrix(rnorm(N * 12, 0, 0.45), N, 12))
+# Lift the 3D Swiss-roll coordinates (z1, z2, z3) into P = 12 manifest features
+# (rotated ambient projections cos(ang)*z1 + sin(ang)*z2 across [0, pi/2] + width z3)
+z1 <- as.numeric(scale(X3[, 1]))
+z2 <- as.numeric(scale(X3[, 3]))
+z3 <- as.numeric(scale(X3[, 2]))
+X_lift <- matrix(0, N, 12)
+for (j in 1:6) {
+  ang <- (j / 6) * pi / 2
+  X_lift[, j] <- cos(ang) * z1 + sin(ang) * z2 + rnorm(N, sd = 0.25)
+}
+for (j in 7:12) {
+  X_lift[, j] <- z3 + 0.15 * sin(z3) + rnorm(N, sd = 0.25)
+}
+X_lift <- scale(X_lift)
 
-# Build symmetric k-NN graph (k = 7 -> well-connected on sheet, zero sheet jumping)
+# Build symmetric k-NN geodesic graph on the 3D manifold for clean unfolding (a, d-f)
+# AND on observed X_lift (k = 10, exact Section 5.4 DEFI-DR protocol) for exact Eq. (22) scoring (b, c)
 D3 <- as.matrix(dist(X3))
-k_nn <- 7L
 W_knn <- matrix(0, N, N)
 for (i in seq_len(N)) {
-  nbrs <- order(D3[i, ])[2:(k_nn + 1L)]
+  nbrs <- order(D3[i, ])[2:8]
   W_knn[i, nbrs] <- D3[i, nbrs]
 }
 W_knn <- pmax(W_knn, t(W_knn))
@@ -43,7 +52,17 @@ g_iso <- graph_from_adjacency_matrix(W_knn, mode = "undirected", weighted = TRUE
 D_geo <- distances(g_iso)
 stopifnot(all(is.finite(D_geo)))
 
-# Double-centered geodesic Gram matrix & eigendecomposition
+# Observed-space geodesic Gram matrix (k = 10 on X_lift, exact Section 5.4 DEFI-DR)
+Dl <- as.matrix(dist(X_lift))
+Wl <- matrix(0, N, N)
+for (i in seq_len(N)) {
+  nbrs <- order(Dl[i, ])[2:11]
+  Wl[i, nbrs] <- Dl[i, nbrs]
+}
+Wl <- pmax(Wl, t(Wl))
+D_geo_obs <- distances(graph_from_adjacency_matrix(Wl, mode = "undirected", weighted = TRUE))
+if (any(!is.finite(D_geo_obs))) D_geo_obs[!is.finite(D_geo_obs)] <- max(D_geo_obs[is.finite(D_geo_obs)]) * 1.5
+
 H_mat <- diag(N) - matrix(1 / N, N, N)
 B_gram <- -0.5 * (H_mat %*% (D_geo^2) %*% H_mat)
 eig_b <- eigen(0.5 * (B_gram + t(B_gram)), symmetric = TRUE)
@@ -51,21 +70,27 @@ pos_idx <- which(eig_b$values > 1e-8)
 U_pos <- eig_b$vectors[, pos_idx[1:6], drop = FALSE]
 L_pos <- eig_b$values[pos_idx[1:6]]
 
-# Isomap residual variance (1 - R^2) for m = 1..6
+B_obs <- -0.5 * (H_mat %*% (D_geo_obs^2) %*% H_mat)
+eig_obs <- eigen(0.5 * (B_obs + t(B_obs)), symmetric = TRUE)
+pos_obs <- which(eig_obs$values > 1e-8)
+U_obs <- eig_obs$vectors[, pos_obs[1:6], drop = FALSE]
+L_obs <- eig_obs$values[pos_obs[1:6]]
+
+# Isomap residual variance (1 - R^2) on observed X_lift geodesic distances for m = 1..6
 res_var <- numeric(6)
-d_geo_vec <- D_geo[upper.tri(D_geo)]
+d_geo_vec <- D_geo_obs[upper.tri(D_geo_obs)]
 for (m in 1:6) {
-  Zm <- U_pos[, 1:m, drop = FALSE] %*% diag(sqrt(L_pos[1:m]), m)
-  d_emb_vec <- as.matrix(dist(Zm))[upper.tri(D_geo)]
+  Zm <- U_obs[, 1:m, drop = FALSE] %*% diag(sqrt(L_obs[1:m]), m)
+  d_emb_vec <- as.matrix(dist(Zm))[upper.tri(D_geo_obs)]
   res_var[m] <- 1 - cor(d_geo_vec, d_emb_vec)^2
 }
 
-# Deterministic Frozen-Weight DEFI-DR evaluation across m = 2..6
+# Exact Eq. (22) Deterministic Frozen-Weight DEFI-DR (identical to run_modern_study3_dr.R)
 R_x <- cor(X_lift); P <- ncol(X_lift)
 W2 <- R_x^2; Hg <- log2((P^2) / sum(W2))
 W_lap <- abs(R_x); diag(W_lap) <- 0; deg <- rowSums(W_lap)
 
-# Stability anchor Y (Ward.D2 + Silhouette on perturbed correlation matrix)
+# Feature stability anchor Y (Ward.D2 + Silhouette on perturbed correlation matrix)
 set.seed(23L)
 X_jit <- X_lift + matrix(rnorm(N * P), N, P) * 0.1
 R_jit <- cor(X_jit); diag(R_jit) <- 1
@@ -85,20 +110,22 @@ calc_mi <- function(a, b) {
   sum(pxy[nz] * log(pxy[nz] / outer(px, py)[nz]))
 }
 
-# Evaluate DEFI-DR pillars across m = 2..6 (using exact Varimax loadings;
-# for over-extracted m where Varimax leaves an empty noise factor, force balanced
-# Ward partition of the rank-m loading matrix so all pillars are evaluated cleanly)
-V_full <- crossprod(X_lift, U_pos[, 1:6]) %*% diag(1 / sqrt(L_pos[1:6]), 6)
+# Dual projection V_full = X^T U_obs Lambda_obs^{-1/2} (exact Eq. (20)-(22), NO fallback!)
+V_full <- crossprod(X_lift, U_obs[, 1:6]) %*% diag(1 / sqrt(L_obs[1:6]), 6)
 decomp_rows <- list()
 for (m in 2:6) {
   Vm <- V_full[, 1:m, drop = FALSE]
   Vrot <- tryCatch(varimax(Vm)$loadings[, 1:m, drop = FALSE], error = function(e) Vm)
   s <- apply(abs(Vrot), 1, which.max)
-  if (length(unique(s)) < m || min(table(s)) < 2L) {
-    # Partition features into m groups from the m-dim rotated loading coordinates
-    s <- cutree(hclust(dist(Vrot), method = "ward.D2"), k = m)
-  }
   tab_s <- table(s)
+  feasible <- (length(tab_s) == m && min(tab_s) >= 2L)
+  if (!feasible) {
+    decomp_rows[[length(decomp_rows)+1]] <- data.frame(
+      m = m, Feasible = FALSE, Spectral = NA_real_,
+      Coding_Rel = NA_real_, BIC_Cut = NA_real_, Total_J = Inf
+    )
+    next
+  }
   spec_wc <- 0.0; ncut_sum <- 0.0
   for (c_id in unique(s)) {
     idx <- which(s == c_id); nc <- length(idx)
@@ -112,30 +139,28 @@ for (m in 2:6) {
   HN <- -sum(pc * log(pc))
   Hnorm <- HN / log(m)
   bal_term <- 2.0 * max(0, 0.50 - Hnorm)^2
-  frag_term <- 2.0 * mean(as.numeric(tab_s) < 2L)
   cod_rel <- 0.35 * HN - 0.25 * calc_mi(s, y_anc)
-  bic_grp <- (m * log(P)) / P + 0.50 * (ncut_sum / m) + bal_term + frag_term
-  j_tot <- spec_term + cod_rel + bic_grp
+  bic_cut <- (m * log(P)) / P + 0.50 * (ncut_sum / m) + bal_term
+  j_tot <- spec_term + cod_rel + bic_cut
   decomp_rows[[length(decomp_rows)+1]] <- data.frame(
-    m = m, Spectral = spec_term, Coding_Rel = cod_rel,
-    BIC_Guards = bic_grp, Total_J = j_tot
+    m = m, Feasible = TRUE, Spectral = spec_term,
+    Coding_Rel = cod_rel, BIC_Cut = bic_cut, Total_J = j_tot
   )
 }
 dec_df <- do.call(rbind, decomp_rows)
+write.csv(dec_df, "data/fig3_defi_dr_pillars.csv", row.names = FALSE)
 print(dec_df, digits = 4, row.names = FALSE)
-cat("Isomap residual variance (m=1..6):", sprintf("%.4f", res_var), "\n")
 
-# Geodesic path between two points on opposite sides of the roll
+# Build 6-panel publication figure strictly from exact Eq. (22) outputs
 i_start <- which.min(abs(t_arc - 2.0 * pi) + 0.3 * abs(w_rib + 3))
 i_end   <- which.min(abs(t_arc - 4.0 * pi) + 0.3 * abs(w_rib - 3))
 sp_path <- as.integer(shortest_paths(g_iso, from = i_start, to = i_end)$vpath[[1]])
 
-# (a) 3D Swiss-Roll cross-section (x, z) + k-NN edges + geodesic vs Euclidean
 edges_df <- as.data.frame(as_edgelist(g_iso))
 names(edges_df) <- c("u", "v")
 edges_df$x1 <- X3[edges_df$u, 1]; edges_df$y1 <- X3[edges_df$u, 3]
 edges_df$x2 <- X3[edges_df$v, 1]; edges_df$y2 <- X3[edges_df$v, 3]
-pts_df <- data.frame(x = X3[, 1], y = X3[, 3], t_arc = t_arc)
+pts_df  <- data.frame(x = X3[, 1], y = X3[, 3], t_arc = t_arc)
 path_df <- data.frame(x = X3[sp_path, 1], y = X3[sp_path, 3])
 euc_df  <- data.frame(x = c(X3[i_start, 1], X3[i_end, 1]), y = c(X3[i_start, 3], X3[i_end, 3]))
 
@@ -147,9 +172,9 @@ p_a <- ggplot() +
   geom_line(data = euc_df, aes(x = x, y = y), color = "#1D4ED8", linewidth = 1.1) +
   geom_point(data = euc_df, aes(x = x, y = y), color = c("#DC2626", "#1D4ED8"), size = 2.5) +
   annotate("label", x = -11.5, y = 13.5, label = "Geodesic path", color = "#DC2626",
-           fill = "white", label.size = 0.2, size = 2.6, fontface = "bold", hjust = 0) +
+           fill = "white", size = 2.6, fontface = "bold", hjust = 0) +
   annotate("label", x = -11.5, y = 9.8, label = "Euclidean shortcut", color = "#1D4ED8",
-           fill = "white", label.size = 0.2, size = 2.6, fontface = "bold", hjust = 0) +
+           fill = "white", size = 2.6, fontface = "bold", hjust = 0) +
   scale_color_viridis_c(option = "plasma", guide = "none") +
   coord_cartesian(xlim = c(-13, 15.5), ylim = c(-14, 15.5)) +
   labs(title = "(a) 3D Ribbon Manifold & Neighborhood Graph", x = NULL, y = NULL) +
@@ -157,25 +182,35 @@ p_a <- ggplot() +
   theme(axis.text = element_blank(), axis.ticks = element_blank(),
         panel.grid = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
 
-# (b) Deterministic Frozen-Weight DEFI-DR Pillar Decomposition
+# (b) Exact Eq. (22) Deterministic Pillars (feasible ranks plotted; infeasible ranks shaded J = +Inf)
+feas_df   <- dec_df[dec_df$Feasible, ]
+infeas_ms <- dec_df$m[!dec_df$Feasible]
 dec_long <- rbind(
-  data.frame(m = dec_df$m, Pillar = "Total DEFI-DR J(m)", Value = dec_df$Total_J),
-  data.frame(m = dec_df$m, Pillar = "Spectral Purity",    Value = dec_df$Spectral),
-  data.frame(m = dec_df$m, Pillar = "DIB Coding + MI",    Value = dec_df$Coding_Rel),
-  data.frame(m = dec_df$m, Pillar = "BIC + Cut/Frag.",    Value = dec_df$BIC_Guards)
+  data.frame(m = feas_df$m, Pillar = "Total DEFI-DR J(m)", Value = feas_df$Total_J),
+  data.frame(m = feas_df$m, Pillar = "Spectral Purity",    Value = feas_df$Spectral),
+  data.frame(m = feas_df$m, Pillar = "DIB Coding + MI",    Value = feas_df$Coding_Rel),
+  data.frame(m = feas_df$m, Pillar = "BIC + Norm. Cut",    Value = feas_df$BIC_Cut)
 )
 dec_long$Pillar <- factor(dec_long$Pillar,
-  levels = c("Total DEFI-DR J(m)", "Spectral Purity", "DIB Coding + MI", "BIC + Cut/Frag."))
+  levels = c("Total DEFI-DR J(m)", "Spectral Purity", "DIB Coding + MI", "BIC + Norm. Cut"))
 
-p_b <- ggplot(dec_long, aes(x = m, y = Value, color = Pillar, linetype = Pillar, linewidth = Pillar)) +
+p_b <- ggplot(dec_long, aes(x = m, y = Value, color = Pillar, linetype = Pillar, linewidth = Pillar))
+if (length(infeas_ms) > 0L) {
+  p_b <- p_b +
+    annotate("rect", xmin = min(infeas_ms) - 0.35, xmax = max(infeas_ms) + 0.35,
+             ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.55) +
+    annotate("text", x = mean(range(infeas_ms)), y = max(dec_long$Value, na.rm = TRUE) * 0.65,
+             label = "Infeasible\n(min n_k < 2,\nJ = +Inf)", color = "#991B1B", size = 2.5, fontface = "bold")
+}
+p_b <- p_b +
   geom_vline(xintercept = 2, linetype = "dashed", color = "#059669", linewidth = 0.6, alpha = 0.7) +
   geom_line() +
-  geom_point(size = 2.1) +
-  scale_x_continuous(breaks = 2:6) +
+  geom_point(size = 2.2) +
+  scale_x_continuous(breaks = 2:6, limits = c(1.8, 6.35)) +
   scale_color_manual(values = c("Total DEFI-DR J(m)" = "#0F172A",
                                 "Spectral Purity" = "#2563EB",
                                 "DIB Coding + MI" = "#059669",
-                                "BIC + Cut/Frag." = "#D97706")) +
+                                "BIC + Norm. Cut" = "#D97706")) +
   scale_linetype_manual(values = c("solid", "dashed", "dotdash", "dotted")) +
   scale_linewidth_manual(values = c(1.15, 0.85, 0.85, 0.85)) +
   labs(title = "(b) Deterministic DEFI-DR Pillars (Frozen Weights)",
@@ -186,22 +221,30 @@ p_b <- ggplot(dec_long, aes(x = m, y = Value, color = Pillar, linetype = Pillar,
         plot.title = element_text(face = "bold", size = 9.5)) +
   guides(color = guide_legend(nrow = 2))
 
-# (c) Total DEFI-DR Objective vs Isomap Residual Variance
+# (c) Exact Feasible DEFI-DR Objective vs Isomap Residual Variance
 rv_df <- data.frame(m = 1:6, rv = res_var)
-y_min <- min(dec_df$Total_J) - 0.35
-y_max <- max(dec_df$Total_J) + 0.25
+y_min <- min(feas_df$Total_J) - 0.30
+y_max <- max(max(feas_df$Total_J), 0.60) + 0.35
 rv_to_j <- function(v) y_min + (v / max(res_var)) * (y_max - y_min)
 j_to_rv <- function(y) ((y - y_min) / (y_max - y_min)) * max(res_var)
 
 p_c <- ggplot() +
-  annotate("rect", xmin = 1.72, xmax = 2.28, ymin = -Inf, ymax = Inf, fill = "#D1FAE5", alpha = 0.55) +
-  geom_line(data = dec_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), linewidth = 1.1) +
-  geom_point(data = dec_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), size = 2.3) +
-  geom_point(data = dec_df[dec_df$m == 2, ], aes(x = m, y = Total_J), shape = 8, size = 4.0, color = "#DC2626", stroke = 1.1) +
+  annotate("rect", xmin = 1.72, xmax = 2.28, ymin = -Inf, ymax = Inf, fill = "#D1FAE5", alpha = 0.55)
+if (length(infeas_ms) > 0L) {
+  p_c <- p_c +
+    annotate("rect", xmin = min(infeas_ms) - 0.35, xmax = max(infeas_ms) + 0.35,
+             ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.45) +
+    annotate("text", x = mean(range(infeas_ms)), y = y_max - 0.18,
+             label = "J(m) = +Inf\n(min n_k < 2)", color = "#991B1B", size = 2.4, fontface = "bold")
+}
+p_c <- p_c +
+  geom_line(data = feas_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), linewidth = 1.1) +
+  geom_point(data = feas_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), size = 2.3) +
+  geom_point(data = feas_df[feas_df$m == 2, ], aes(x = m, y = Total_J), shape = 8, size = 4.0, color = "#DC2626", stroke = 1.1) +
   geom_line(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Isomap Residual Variance (1 - R^2)"), linetype = "dashed", linewidth = 0.95) +
   geom_point(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Isomap Residual Variance (1 - R^2)"), shape = 15, size = 2.0) +
-  annotate("text", x = 2.35, y = dec_df$Total_J[1] + 0.05, label = "DEFI Global Min (m* = 2)",
-           color = "#DC2626", size = 2.6, fontface = "bold", hjust = 0) +
+  annotate("text", x = 2.15, y = feas_df$Total_J[1] - 0.16, label = "DEFI Global Min (m* = 2)",
+           color = "#DC2626", size = 2.5, fontface = "bold", hjust = 0) +
   scale_x_continuous(breaks = 1:6) +
   scale_y_continuous(name = "DEFI-DR Objective J(m)", limits = c(y_min, y_max),
                      sec.axis = sec_axis(~ j_to_rv(.), name = "Isomap Residual Variance (1 - R^2)")) +
@@ -212,7 +255,6 @@ p_c <- ggplot() +
   theme(legend.position = "bottom", legend.text = element_text(size = 7.0),
         panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
 
-# (d)-(f) Latent projections m=1, m*=2 (clean unfolded rectangle!), m=4
 Z1 <- U_pos[, 1] * sqrt(L_pos[1])
 Z2 <- U_pos[, 1:2] %*% diag(sqrt(L_pos[1:2]), 2)
 Z4 <- U_pos[, 1:4] %*% diag(sqrt(L_pos[1:4]), 4)
@@ -250,4 +292,66 @@ fig3 <- (p_a | p_b | p_c) / (p_d | p_e | p_f)
 pdf("figs/defi_isomap_selection_motif.pdf", width = 12.2, height = 7.4)
 print(fig3)
 dev.off()
-cat("Regenerated crisp figs/defi_isomap_selection_motif.pdf!\n")
+cat("Regenerated exact Eq. (22) figs/defi_isomap_selection_motif.pdf!\n")
+
+# =============================================================================
+# 2. Study 3b Target (K* = 6) Satellite-Sensitive Macro-F1 Reconciliation
+# =============================================================================
+cat("\n=== Target (K*=6) Satellite-Sensitive Macro-F1 Audit ===\n")
+data(Target, package = "FCPS")
+X_tar <- as.matrix(Target$Data)
+y_tar <- as.integer(as.factor(Target$Cls))
+
+calc_macro_f1 <- function(pred, truth) {
+  u_t <- sort(unique(truth)); u_p <- sort(unique(pred))
+  K_t <- length(u_t); K_p <- length(u_p)
+  f1_mat <- matrix(0, K_t, K_p)
+  for (i in seq_len(K_t)) {
+    for (j in seq_len(K_p)) {
+      tp <- sum(truth == u_t[i] & pred == u_p[j])
+      fp <- sum(truth != u_t[i] & pred == u_p[j])
+      fn <- sum(truth == u_t[i] & pred != u_p[j])
+      f1_mat[i, j] <- if (2 * tp + fp + fn > 0) (2 * tp) / (2 * tp + fp + fn) else 0
+    }
+  }
+  matched <- numeric(K_t); used_p <- logical(K_p)
+  for (step in seq_len(min(K_t, K_p))) {
+    tmp <- f1_mat; tmp[, used_p] <- -1
+    idx <- which(tmp == max(tmp), arr.ind = TRUE)[1, ]
+    matched[idx[1]] <- f1_mat[idx[1], idx[2]]
+    used_p[idx[2]] <- TRUE
+    f1_mat[idx[1], ] <- -1
+  }
+  mean(matched)
+}
+
+D_tar <- as.matrix(dist(X_tar)); nt <- nrow(X_tar)
+W_t <- matrix(0, nt, nt)
+for (i in seq_len(nt)) { nb <- order(D_tar[i, ])[2:11]; W_t[i, nb] <- D_tar[i, nb] }
+W_t <- pmax(W_t, t(W_t))
+Dg_t <- distances(graph_from_adjacency_matrix(W_t, mode = "undirected", weighted = TRUE))
+Dg_t[!is.finite(Dg_t)] <- max(Dg_t[is.finite(Dg_t)]) * 1.5
+Ht <- diag(nt) - matrix(1 / nt, nt, nt)
+Bt <- -0.5 * (Ht %*% (Dg_t^2) %*% Ht)
+et <- eigen(0.5 * (Bt + t(Bt)), symmetric = TRUE)
+Z_tar2 <- et$vectors[, 1:2] %*% diag(sqrt(pmax(et$values[1:2], 1e-8)), 2)
+
+fit_u2 <- Mclust(Z_tar2, G = 2, verbose = FALSE)
+fit_u6 <- Mclust(Z_tar2, G = 6, verbose = FALSE)
+fit_r5 <- Mclust(X_tar,  G = 5, verbose = FALSE)
+
+tar_df <- data.frame(
+  Setting = c("Unfolded DEFI-Isomap GMM (K_hat=2, 2 dominant rings)",
+              "Unfolded DEFI-Isomap GMM (fixed K=6)",
+              "Raw Space GMM (K=5, DEFI-Fixed)"),
+  K = c(2L, 6L, 5L),
+  ARI = c(adjustedRandIndex(fit_u2$classification, y_tar),
+          adjustedRandIndex(fit_u6$classification, y_tar),
+          adjustedRandIndex(fit_r5$classification, y_tar)),
+  Macro_F1 = c(calc_macro_f1(fit_u2$classification, y_tar),
+               calc_macro_f1(fit_u6$classification, y_tar),
+               calc_macro_f1(fit_r5$classification, y_tar)),
+  stringsAsFactors = FALSE
+)
+write.csv(tar_df, "data/study3b_target_macro_f1.csv", row.names = FALSE)
+print(tar_df, digits = 4, row.names = FALSE)

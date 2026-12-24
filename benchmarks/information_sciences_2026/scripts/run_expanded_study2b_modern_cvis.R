@@ -331,49 +331,49 @@ eval_universal_hard_defi <- function(W2, W_lap, deg, cls, y_anchor, Hg, P_dim,
 }
 
 # Frozen-weight 3D CMA-ES over (K_tilde, sigma_rel, r_ms) with piecewise-linear homotopy
-run_frozen_cmaes_3d <- function(dsq, sig_base, prof_cls, y_anchor, P_dim,
-                                k_vals, budget = 100L, seed = 42L) {
+# Exact same solver specification as Study 4b (scripts/run_frozen_study4b_and_sobol.R):
+#   m_0 = (0.45, (0.80 - 0.40)/1.40, 0.50), sigma_0 = 0.28, budget = 100, zero warm start,
+#   evaluated across the 20 fixed seeds S = [10, 23, 42, 77, 0, 30, 13, 5, 7, 43, ...].
+seeds_20 <- c(10L, 23L, 42L, 77L, 0L, 30L, 13L, 5L, 7L, 43L,
+              12L, 40L, 100L, 1L, 3L, 19L, 2L, 4L, 99L, 21L)
+
+run_frozen_cmaes_3d_one <- function(dsq, sig_base, prof_cls, prof_mi, y_anchor, P_dim,
+                                    k_vals, budget = 100L, seed = 42L) {
   set.seed(seed)
   k_min <- min(k_vals); k_max <- max(k_vals)
   lo <- c(k_min, 0.40, 0.20)
   hi <- c(k_max, 1.80, 0.80)
   N  <- nrow(dsq)
 
-  score_at_geom <- function(k_int, sig_m, ms_r) {
-    cls <- prof_cls[[as.character(k_int)]]
-    if (is.null(cls) || length(unique(cls)) < 2L || any(table(cls) < 2L)) return(1e9)
-    W_lap <- build_ms_W_cpp(dsq, sig_base, sig_mult = sig_m, ms_ratio = ms_r, diag_val = 0.0)
-    deg   <- rowSums(W_lap)
-    W_u   <- W_lap; diag(W_u) <- 1.0
-    W2    <- W_u * W_u
-    Hg    <- log2((as.numeric(N)^2) / sum(W2))
-    eval_universal_hard_defi(W2, W_lap, deg, cls, y_anchor, Hg, P_dim)
-  }
-
-  eval_homotopy <- function(theta) {
-    th <- pmin(pmax(theta, lo), hi)
+  eval_pt <- function(th) {
+    th <- pmin(pmax(th, lo), hi)
     kt <- th[1]; sm <- th[2]; mr <- th[3]
-    k_fl <- max(k_min, min(k_max, as.integer(floor(kt))))
-    k_ce <- max(k_min, min(k_max, as.integer(ceiling(kt))))
-    wk <- kt - k_fl
-    # Build affinity once for this (sm, mr)
     W_lap <- build_ms_W_cpp(dsq, sig_base, sig_mult = sm, ms_ratio = mr, diag_val = 0.0)
     deg   <- rowSums(W_lap)
     W_u   <- W_lap; diag(W_u) <- 1.0
     W2    <- W_u * W_u
     Hg    <- log2((as.numeric(N)^2) / sum(W2))
 
-    c_fl <- prof_cls[[as.character(k_fl)]]
-    if (is.null(c_fl)) return(1e9)
-    j_fl <- eval_universal_hard_defi(W2, W_lap, deg, c_fl, y_anchor, Hg, P_dim)
-    if (k_fl == k_ce || wk < 1e-12) return(j_fl)
-    c_ce <- prof_cls[[as.character(k_ce)]]
-    if (is.null(c_ce)) return(1e9)
-    j_ce <- eval_universal_hard_defi(W2, W_lap, deg, c_ce, y_anchor, Hg, P_dim)
-    (1 - wk) * j_fl + wk * j_ce
+    sc_k <- function(kk) {
+      cl <- prof_cls[[as.character(kk)]]
+      if (is.null(cl)) return(1e9)
+      r <- eval_hard_defi_fast_cpp(W2, W_lap, deg, as.integer(cl), Hg,
+                                   H0 = 1.65, n_min = 5L, tau_floor = 0.50)
+      mi <- prof_mi[[as.character(kk)]]
+      dim_t <- (0.16 + 0.04 * log(max(P_dim, 2)) / log(max(N, 3))) * r$K
+      r$dH_sn + 0.35 * r$H_N - 0.25 * mi + dim_t +
+        2.0 * r$om_floor + 2.0 * r$om_frag + 0.50 * r$om_graph
+    }
+    k_fl <- max(k_min, min(k_max, as.integer(floor(kt))))
+    k_ce <- max(k_min, min(k_max, as.integer(ceiling(kt))))
+    wk <- kt - k_fl
+    j_fl <- sc_k(k_fl)
+    if (k_fl == k_ce || wk < 1e-12) return(list(obj = j_fl, k_dec = k_fl, obj_int = j_fl))
+    j_ce <- sc_k(k_ce)
+    k_r <- if (wk < 0.5) k_fl else k_ce
+    list(obj = (1 - wk) * j_fl + wk * j_ce, k_dec = k_r, obj_int = if (wk < 0.5) j_fl else j_ce)
   }
 
-  # Standard (mu_w, lambda) CMA-ES in normalized [0,1]^3 box
   d <- 3L; lam <- 8L; mu <- 4L
   wts <- log(mu + 0.5) - log(seq_len(mu)); wts <- wts / sum(wts)
   mu_eff <- 1 / sum(wts^2)
@@ -384,18 +384,12 @@ run_frozen_cmaes_3d <- function(dsq, sig_base, prof_cls, y_anchor, P_dim,
   damps <- 1 + 2 * max(0, sqrt((mu_eff - 1) / (d + 1)) - 1) + cs
   chiN <- sqrt(d) * (1 - 1 / (4 * d) + 1 / (21 * d^2))
 
-  m <- c(0.35, (0.80 - 0.40) / 1.40, 0.50)
-  sigma <- 0.25
+  m <- c(0.45, (0.80 - 0.40) / 1.40, 0.50)
+  sigma <- 0.28
   C <- diag(d); pc <- rep(0, d); ps <- rep(0, d)
-  best_val <- Inf; best_k <- k_min; best_th <- lo + m * (hi - lo)
+  best_val <- Inf; best_k <- k_min
 
-  # Evaluate default fixed geometry across all K first as warm baseline
-  for (kk in k_vals) {
-    v <- score_at_geom(kk, 0.80, 0.50)
-    if (v < best_val) { best_val <- v; best_k <- kk; best_th <- c(kk, 0.80, 0.50) }
-  }
-
-  n_gen <- max(1L, as.integer(floor((budget - length(k_vals)) / lam)))
+  n_gen <- max(1L, as.integer(floor(budget / lam)))
   for (g in seq_len(n_gen)) {
     eig <- eigen(0.5 * (C + t(C)), symmetric = TRUE)
     D_vec <- sqrt(pmax(eig$values, 1e-12))
@@ -409,16 +403,9 @@ run_frozen_cmaes_3d <- function(dsq, sig_base, prof_cls, y_anchor, P_dim,
     for (j in seq_len(lam)) {
       u_cand <- pmin(pmax(m + sigma * Y[, j], 0), 1)
       X_pop[, j] <- u_cand
-      th <- lo + u_cand * (hi - lo)
-      fvals[j] <- eval_homotopy(th)
-      k_dec <- max(k_min, min(k_max, as.integer(round(th[1]))))
-      if (fvals[j] < best_val) {
-        # Score exact integer K at this geometry to avoid interpolation artifact
-        v_int <- score_at_geom(k_dec, th[2], th[3])
-        if (v_int < best_val) {
-          best_val <- v_int; best_k <- k_dec; best_th <- c(k_dec, th[2], th[3])
-        }
-      }
+      ev <- eval_pt(lo + u_cand * (hi - lo))
+      fvals[j] <- ev$obj
+      if (ev$obj_int < best_val) { best_val <- ev$obj_int; best_k <- ev$k_dec }
     }
     ord <- order(fvals)
     m_old <- m
@@ -431,10 +418,33 @@ run_frozen_cmaes_3d <- function(dsq, sig_base, prof_cls, y_anchor, P_dim,
     C <- (1 - c1 - cmu) * C +
          c1 * (tcrossprod(pc) + (1 - hsig) * cc * (2 - cc) * C) +
          cmu * (artmp %*% diag(wts, mu) %*% t(artmp))
-    sigma <- sigma * exp((cs / damps) * (sqrt(sum(ps^2)) / chiN - 1))
-    sigma <- min(max(sigma, 1e-4), 1.0)
+    sigma <- min(max(sigma * exp((cs / damps) * (sqrt(sum(ps^2)) / chiN - 1)), 1e-4), 1.0)
   }
-  list(K_hat = best_k, cls = prof_cls[[as.character(best_k)]], val = best_val, theta = best_th)
+  list(K_hat = best_k, cls = prof_cls[[as.character(best_k)]], val = best_val)
+}
+
+run_frozen_cmaes_3d_20seeds <- function(dsq, sig_base, prof_cls, y_anchor, y_true, P_dim,
+                                        k_vals, budget = 100L) {
+  prof_mi <- lapply(prof_cls, function(cl) calc_mi_plugin(cl, y_anchor))
+  kt <- length(unique(y_true))
+  ks <- integer(length(seeds_20)); aris <- numeric(length(seeds_20))
+  for (i in seq_along(seeds_20)) {
+    res <- run_frozen_cmaes_3d_one(dsq, sig_base, prof_cls, prof_mi, y_anchor, P_dim,
+                                   k_vals, budget = budget, seed = seeds_20[i])
+    ks[i]   <- res$K_hat
+    aris[i] <- adjustedRandIndex(res$cls, y_true)
+  }
+  # Modal K across 20 seeds + exact 20-seed means of ARI, |Delta_K|, Exact-K
+  tab_k <- table(ks)
+  k_mode <- as.integer(names(tab_k)[which.max(tab_k)])
+  list(
+    K_hat_mode = k_mode,
+    K_hat_mean = mean(ks),
+    MAE_K_mean = mean(abs(ks - kt)),
+    Exact_K_rate = mean(ks == kt),
+    ARI_mean = mean(aris),
+    ARI_sd   = sd(aris)
+  )
 }
 
 # =============================================================================
@@ -639,9 +649,9 @@ for (dn in names(datasets)) {
   k_se2d_p <- prof_keys[which.min(pool_se2d[prof_keys])]
   k_defi_p <- prof_keys[which.min(pool_defi[prof_keys])]
 
-  # Frozen-weight 3D CMA-ES on matched profiled pool
-  cma_res <- run_frozen_cmaes_3d(dsq, sig_base, prof_cls, y_anchor, P, u_ks, budget = 100L, seed = 42L)
-  ari_cma <- adjustedRandIndex(cma_res$cls, y)
+  # Frozen-weight 3D CMA-ES on matched profiled pool (20-seed protocol matching Study 4b!)
+  cma_res <- run_frozen_cmaes_3d_20seeds(dsq, sig_base, prof_cls, y_anchor, y, P, u_ks, budget = 100L)
+  ari_cma <- cma_res$ARI_mean
 
   # Selectors on COMPLETE UNPROFILED pool
   k_bic_a  <- keys_all[which.max(pool_bic)]
@@ -673,13 +683,14 @@ for (dn in names(datasets)) {
     if (hr$dbcv > best_hdb$dbcv) best_hdb <- list(ari = hr$ari, khat = hr$khat, dbcv = hr$dbcv, mp = mp)
   }
 
-  add_row <- function(method, pool_type, khat, ari) {
+  add_row <- function(method, pool_type, khat, ari, ari_sd = 0.0, mae_k = abs(khat - kt), ex_k = as.numeric(khat == kt)) {
     data.frame(
       Dataset = dn, Suite = ds$suite, Core14 = ds$core14,
       N = N, P = P, K_true = kt,
       Pool = pool_type, Method = method,
       K_hat = as.integer(khat), Delta_K = as.integer(khat - kt),
-      ARI = as.numeric(ari),
+      MAE_K_obs = as.numeric(mae_k), Exact_K_obs = as.numeric(ex_k),
+      ARI = as.numeric(ari), ARI_SD = as.numeric(ari_sd),
       Oracle_All = oracle_all, Oracle_Prof = oracle_prof,
       stringsAsFactors = FALSE
     )
@@ -694,7 +705,9 @@ for (dn in names(datasets)) {
   rows_all[[length(rows_all)+1]] <- add_row("CVNN",        "Profiled", pool_k[k_cvnn_p], ari_all[k_cvnn_p])
   rows_all[[length(rows_all)+1]] <- add_row("StructEnt2D", "Profiled", pool_k[k_se2d_p], ari_all[k_se2d_p])
   rows_all[[length(rows_all)+1]] <- add_row("DEFI-Fixed",  "Profiled", pool_k[k_defi_p], ari_all[k_defi_p])
-  rows_all[[length(rows_all)+1]] <- add_row("DEFI-CMA-ES", "Profiled", cma_res$K_hat,    ari_cma)
+  rows_all[[length(rows_all)+1]] <- add_row("DEFI-CMA-ES", "Profiled", cma_res$K_hat_mode, ari_cma,
+                                            ari_sd = cma_res$ARI_sd, mae_k = cma_res$MAE_K_mean,
+                                            ex_k = cma_res$Exact_K_rate)
 
   rows_all[[length(rows_all)+1]] <- add_row("BIC",         "Complete", pool_k[k_bic_a],  ari_all[k_bic_a])
   rows_all[[length(rows_all)+1]] <- add_row("ICL",         "Complete", pool_k[k_icl_a],  ari_all[k_icl_a])
@@ -771,7 +784,7 @@ for (m in prof_methods) {
   c14 <- sub[sub$Core14, ]
   cat(sprintf("%-12s | Syn10=%.4f | UCI4=%.4f | UCI12=%.4f | Core14=%.4f | All22=%.4f | ExK22=%4.1f%% | MAEK22=%.2f\n",
       m, mean(syn$ARI), mean(u4$ARI), mean(u12$ARI), mean(c14$ARI), mean(sub$ARI),
-      100 * mean(sub$Delta_K == 0L), mean(abs(sub$Delta_K))))
+      100 * mean(sub$Exact_K_obs), mean(sub$MAE_K_obs)))
 }
 cat("\n--- Unprofiled DEFI & Cross-Paradigm HDBSCAN ---\n")
 for (pair in list(c("Complete", "DEFI-Unprof"), c("Density", "HDBSCAN-10"), c("Density", "HDBSCAN-DBCV"))) {
