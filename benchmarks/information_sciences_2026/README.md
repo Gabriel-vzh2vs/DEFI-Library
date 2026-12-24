@@ -1,9 +1,9 @@
-# Information Sciences (2026) Manuscript Replication Package (`v1.2.0-ins`)
+# Information Sciences (2026) Manuscript Replication Package (`v1.2.1-ins`)
 
 Replication scripts, helper implementations, and full-precision benchmark CSV artifacts for:
 
 > **The Double-Entropy Fit Index (DEFI): A Regularized Information-Theoretic Framework for Partition Selection**  
-> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026; release tag `v1.2.0-ins`).
+> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026; release tag `v1.2.1-ins`).
 
 ## Directory Structure
 

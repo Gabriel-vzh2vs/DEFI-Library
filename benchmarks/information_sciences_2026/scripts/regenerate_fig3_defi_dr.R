@@ -199,8 +199,11 @@ if (length(infeas_ms) > 0L) {
   p_b <- p_b +
     annotate("rect", xmin = min(infeas_ms) - 0.35, xmax = max(infeas_ms) + 0.35,
              ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.55) +
-    annotate("text", x = mean(range(infeas_ms)), y = max(dec_long$Value, na.rm = TRUE) * 0.65,
-             label = "Infeasible\n(min n_k < 2,\nJ = +Inf)", color = "#991B1B", size = 2.5, fontface = "bold")
+    annotate("text", x = mean(range(infeas_ms)), y = 0.52,
+             label = "Infeasible", color = "#991B1B", size = 2.6, fontface = "bold") +
+    annotate("text", x = mean(range(infeas_ms)), y = 0.28,
+             label = "min~n[k] < 2 * ',' ~ widehat(J) == +infinity", parse = TRUE,
+             color = "#991B1B", size = 2.4)
 }
 p_b <- p_b +
   geom_vline(xintercept = 2, linetype = "dashed", color = "#059669", linewidth = 0.6, alpha = 0.7) +
@@ -214,7 +217,7 @@ p_b <- p_b +
   scale_linetype_manual(values = c("solid", "dashed", "dotdash", "dotted")) +
   scale_linewidth_manual(values = c(1.15, 0.85, 0.85, 0.85)) +
   labs(title = "(b) Deterministic DEFI-DR Pillars (Frozen Weights)",
-       x = "Candidate Dimension (m)", y = "Pillar Contribution", color = NULL, linetype = NULL, linewidth = NULL) +
+       x = expression("Candidate Dimension (" * italic(m) * ")"), y = "Pillar Contribution", color = NULL, linetype = NULL, linewidth = NULL) +
   theme_bw(base_size = 8.5) +
   theme(legend.position = "bottom", legend.text = element_text(size = 7.0),
         legend.key.width = unit(0.85, "cm"), panel.grid.minor = element_blank(),
@@ -234,23 +237,31 @@ if (length(infeas_ms) > 0L) {
   p_c <- p_c +
     annotate("rect", xmin = min(infeas_ms) - 0.35, xmax = max(infeas_ms) + 0.35,
              ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.45) +
-    annotate("text", x = mean(range(infeas_ms)), y = y_max - 0.18,
-             label = "J(m) = +Inf\n(min n_k < 2)", color = "#991B1B", size = 2.4, fontface = "bold")
+    annotate("text", x = mean(range(infeas_ms)), y = y_max - 0.14,
+             label = "widehat(J)(italic(m)) == +infinity", parse = TRUE,
+             color = "#991B1B", size = 2.5) +
+    annotate("text", x = mean(range(infeas_ms)), y = y_max - 0.30,
+             label = "(min~n[k] < 2)", parse = TRUE,
+             color = "#991B1B", size = 2.4)
 }
 p_c <- p_c +
-  geom_line(data = feas_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), linewidth = 1.1) +
-  geom_point(data = feas_df, aes(x = m, y = Total_J, color = "DEFI-DR Objective J(m)"), size = 2.3) +
+  geom_line(data = feas_df, aes(x = m, y = Total_J, color = "DEFI"), linewidth = 1.1) +
+  geom_point(data = feas_df, aes(x = m, y = Total_J, color = "DEFI"), size = 2.3) +
   geom_point(data = feas_df[feas_df$m == 2, ], aes(x = m, y = Total_J), shape = 8, size = 4.0, color = "#DC2626", stroke = 1.1) +
-  geom_line(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Isomap Residual Variance (1 - R^2)"), linetype = "dashed", linewidth = 0.95) +
-  geom_point(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Isomap Residual Variance (1 - R^2)"), shape = 15, size = 2.0) +
-  annotate("text", x = 2.15, y = feas_df$Total_J[1] - 0.16, label = "DEFI Global Min (m* = 2)",
-           color = "#DC2626", size = 2.5, fontface = "bold", hjust = 0) +
+  geom_line(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Iso"), linetype = "dashed", linewidth = 0.95) +
+  geom_point(data = rv_df, aes(x = m, y = rv_to_j(rv), color = "Iso"), shape = 15, size = 2.0) +
+  annotate("text", x = 2.18, y = feas_df$Total_J[1] - 0.17,
+           label = "bold('DEFI Global Min (' * italic(m)^'*' == 2 * ')')", parse = TRUE,
+           color = "#DC2626", size = 2.45, hjust = 0) +
   scale_x_continuous(breaks = 1:6) +
-  scale_y_continuous(name = "DEFI-DR Objective J(m)", limits = c(y_min, y_max),
-                     sec.axis = sec_axis(~ j_to_rv(.), name = "Isomap Residual Variance (1 - R^2)")) +
-  scale_color_manual(values = c("DEFI-DR Objective J(m)" = "#0F766E",
-                                "Isomap Residual Variance (1 - R^2)" = "#64748B")) +
-  labs(title = "(c) Global Minimum vs. Residual Variance", x = "Candidate Dimension (m)", color = NULL) +
+  scale_y_continuous(name = expression("DEFI-DR Objective " * widehat(J)(italic(m))), limits = c(y_min, y_max),
+                     sec.axis = sec_axis(~ j_to_rv(.), name = expression("Isomap Residual Variance (" * 1 - R^2 * ")"))) +
+  scale_color_manual(
+    values = c(DEFI = "#0F766E", Iso = "#64748B"),
+    labels = c(DEFI = expression("DEFI-DR " * widehat(J)(italic(m))),
+               Iso  = expression("Isomap Residual Variance (" * 1 - R^2 * ")"))
+  ) +
+  labs(title = "(c) Global Minimum vs. Residual Variance", x = expression("Candidate Dimension (" * italic(m) * ")"), color = NULL) +
   theme_bw(base_size = 8.5) +
   theme(legend.position = "bottom", legend.text = element_text(size = 7.0),
         panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
@@ -263,9 +274,10 @@ set.seed(1L)
 p_d <- ggplot(data.frame(z1 = Z1, jit = rnorm(N, 0, 0.35), t = t_arc), aes(z1, jit, color = t)) +
   geom_point(size = 1.15, alpha = 0.9) +
   scale_color_viridis_c(option = "plasma", guide = "none") +
-  labs(title = "(d) Under-Extraction (m = 1)", x = "Embedding Coordinate Z1", y = "Density Jitter") +
+  labs(title = expression(bold("(d) Under-Extraction (" * italic(m) == 1 * ")")),
+       x = expression("Embedding Coordinate " * Z[1]), y = "Density Jitter") +
   theme_bw(base_size = 8.5) +
-  theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
+  theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 9.5))
 
 edges_e <- data.frame(x1 = Z2[edges_df$u, 1], y1 = Z2[edges_df$u, 2],
                       x2 = Z2[edges_df$v, 1], y2 = Z2[edges_df$v, 2])
@@ -277,16 +289,19 @@ p_e <- ggplot() +
   geom_path(data = path_e, aes(x = x, y = y), color = "#DC2626", linewidth = 1.15) +
   geom_line(data = euc_e, aes(x = x, y = y), color = "#1D4ED8", linewidth = 1.0) +
   scale_color_viridis_c(option = "plasma", guide = "none") +
-  labs(title = "(e) DEFI Optimal Embedding (m* = 2)", x = "Coordinate Z1 (Arc Length)", y = "Coordinate Z2 (Width)") +
+  labs(title = expression(bold("(e) DEFI Optimal Embedding (" * italic(m)^"*" == 2 * ")")),
+       x = expression("Coordinate " * Z[1] * " (Arc Length)"),
+       y = expression("Coordinate " * Z[2] * " (Width)")) +
   theme_bw(base_size = 8.5) +
-  theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
+  theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 9.5))
 
 p_f <- ggplot(data.frame(u = Z4[, 3], v = Z4[, 4], t = t_arc), aes(u, v, color = t)) +
   geom_point(size = 1.15, alpha = 0.9) +
   scale_color_viridis_c(option = "plasma", guide = "none") +
-  labs(title = "(f) Over-Extraction Extrinsic Modes (Z3 vs. Z4, m = 4)", x = "Coordinate Z3", y = "Coordinate Z4") +
+  labs(title = expression(bold("(f) Over-Extraction Extrinsic Modes (" * Z[3] * " vs. " * Z[4] * ", " * italic(m) == 4 * ")")),
+       x = expression("Coordinate " * Z[3]), y = expression("Coordinate " * Z[4])) +
   theme_bw(base_size = 8.5) +
-  theme(panel.grid.minor = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
+  theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 9.5))
 
 fig3 <- (p_a | p_b | p_c) / (p_d | p_e | p_f)
 pdf("figs/defi_isomap_selection_motif.pdf", width = 12.2, height = 7.4)
@@ -343,7 +358,7 @@ fit_r5 <- Mclust(X_tar,  G = 5, verbose = FALSE)
 tar_df <- data.frame(
   Setting = c("Unfolded DEFI-Isomap GMM (K_hat=2, 2 dominant rings)",
               "Unfolded DEFI-Isomap GMM (fixed K=6)",
-              "Raw Space GMM (K=5, DEFI-Fixed)"),
+              "Raw Space GMM (K=5, Mclust BIC)"),
   K = c(2L, 6L, 5L),
   ARI = c(adjustedRandIndex(fit_u2$classification, y_tar),
           adjustedRandIndex(fit_u6$classification, y_tar),

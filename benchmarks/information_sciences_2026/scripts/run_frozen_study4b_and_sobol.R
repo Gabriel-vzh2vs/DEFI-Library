@@ -419,7 +419,7 @@ for (dn in sobol_ds_all) {
       S1 = ifelse(is.finite(S1$original), S1$original, 0),
       ST = ifelse(is.finite(ST$original), ST$original, 0),
       ST_Lo = ifelse(is.finite(ST$`min. c.i.`), pmax(0, ST$`min. c.i.`), 0),
-      ST_Hi = ifelse(is.finite(ST$`max. c.i.`), ST$`max. c.i.`, 0),
+      ST_Hi = ifelse(is.finite(ST$`max. c.i.`), pmin(1, pmax(0, ST$`max. c.i.`)), 0),
       Var_Output = var(obj$y),
       stringsAsFactors = FALSE
     )
@@ -465,14 +465,17 @@ for (j in seq_along(param_names)) {
 }
 sw_df <- do.call(rbind, sweep_rows)
 
-# Regenerate Figure G.1 (figs/fig_sobol_ari_master.pdf)
+# Regenerate Figure G.1 (figs/fig_sobol_ari_master.pdf) with full plotmath typography
 p_labels <- c(
   a1 = "a[1]~(Spectral)", a2 = "a[2]~(Coding)", b = "b~(Relevance)",
   c_N = "c[N]~(Complexity)", eta = "eta~(Norm.~Cut)",
   sigma_rel = "sigma[rel]~(Bandwidth)", g_bal = "gamma[bal]~(Balance)"
 )
 sob_agg <- aggregate(ST ~ Metric + Parameter, data = sob_nondeg, FUN = mean)
-sob_agg$MetricLabel <- ifelse(sob_agg$Metric == "K_hat", "Selected Order (K-hat)", "Clustering Accuracy (ARI)")
+sob_agg$MetricLabel <- factor(
+  ifelse(sob_agg$Metric == "K_hat", "Khat", "ARI"),
+  levels = c("ARI", "Khat")
+)
 ord_p <- aggregate(ST ~ Parameter, data = sob_nondeg[sob_nondeg$Metric == "K_hat", ], FUN = mean)
 ord_p <- ord_p$Parameter[order(ord_p$ST)]
 sob_agg$Parameter <- factor(sob_agg$Parameter, levels = ord_p)
@@ -482,36 +485,43 @@ p_top <- ggplot(sob_agg, aes(x = ST, y = Parameter, fill = MetricLabel)) +
   geom_text(aes(label = sprintf("%.3f", ST)),
             position = position_dodge(width = 0.72), hjust = -0.15, size = 2.8) +
   scale_y_discrete(labels = parse(text = p_labels[levels(sob_agg$Parameter)])) +
-  scale_fill_manual(values = c("Selected Order (K-hat)" = "#1D4ED8", "Clustering Accuracy (ARI)" = "#D97706")) +
+  scale_fill_manual(
+    values = c(ARI = "#D97706", Khat = "#1D4ED8"),
+    labels = c(ARI = "Clustering Accuracy (ARI)",
+               Khat = expression("Selected Order (" * widehat(K) * ")"))
+  ) +
   coord_cartesian(xlim = c(0, max(sob_agg$ST) * 1.24)) +
-  labs(title = "(A) Multi-Topology Sobol Total-Order Sensitivity (Mean ST across 4 Non-Degenerate Datasets)",
-       subtitle = "Sobol QMC (randtoolbox, N=1,024; 9,216 evals/dataset) on TwoDiamonds, Tetra, Overlap_Mock, & Thyroid",
-       x = "Mean Total-Order Sobol Index (ST)", y = NULL, fill = "Endpoint") +
+  labs(title = expression(bold("(A) Multi-Topology Sobol Total-Order Sensitivity (Mean " * S[T] * " across 4 Non-Degenerate Datasets)")),
+       subtitle = expression("Sobol QMC (randtoolbox, " * N[qmc] * " = 1,024; 9,216 evals/dataset) on TwoDiamonds, Tetra, Overlap_Mock, & Thyroid"),
+       x = expression("Mean Total-Order Sobol Index (" * S[T] * ")"), y = NULL, fill = "Endpoint") +
   theme_minimal(base_size = 9.5) +
   theme(legend.position = "top", panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 10.2))
+        plot.title = element_text(size = 10.2))
 
 sw_sub <- sw_df[sw_df$Parameter %in% c("c_N", "a1", "a2", "sigma_rel", "eta", "b"), ]
 sw_sub$ParamFac <- factor(sw_sub$Parameter,
   levels = c("c_N", "a1", "a2", "sigma_rel", "eta", "b"),
-  labels = c("c_N (Complexity, def=0.16)", "a_1 (Spectral, def=1.00)",
-             "a_2 (Coding, def=0.35)", "sigma_rel (Bandwidth, def=0.80)",
-             "eta (Norm. Cut, def=0.50)", "b (Relevance, def=0.25)"))
+  labels = c("c[N]~'(Complexity, def = 0.16)'",
+             "a[1]~'(Spectral, def = 1.00)'",
+             "a[2]~'(Coding, def = 0.35)'",
+             "sigma[rel]~'(Bandwidth, def = 0.80)'",
+             "eta~'(Norm. Cut, def = 0.50)'",
+             "b~'(Relevance, def = 0.25)'"))
 
 p_bot <- ggplot(sw_sub, aes(x = Val, y = ARI, color = Dataset)) +
   geom_line(linewidth = 0.85, alpha = 0.9) +
   geom_vline(aes(xintercept = Default), linetype = "dotted", color = "black", linewidth = 0.7) +
-  facet_wrap(~ ParamFac, scales = "free_x", ncol = 3) +
+  facet_wrap(~ ParamFac, scales = "free_x", ncol = 3, labeller = label_parsed) +
   scale_color_manual(values = c(TwoDiamonds = "#1D4ED8", Tetra = "#059669",
                                 Overlap_Mock = "#D97706", Thyroid = "#DC2626", Banknote = "#7C3AED")) +
   coord_cartesian(ylim = c(0.40, 1.03)) +
-  labs(title = "(B) Univariate Stability Plateaus Around Frozen Operating Point omega_0 (Dotted Vertical Lines)",
+  labs(title = expression(bold("(B) Univariate Stability Plateaus Around Frozen Operating Point " * bolditalic(omega)[0] * " (Dotted Vertical Lines)")),
        subtitle = "Banknote is shown for plateau reference (near-constant Var(ARI) = 0.002 across the full box; excluded from Panel A ratio average)",
        x = "Parameter Value", y = "Adjusted Rand Index (ARI)", color = "Dataset") +
   theme_minimal(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank(),
-        strip.text = element_text(face = "bold", size = 8.2),
-        plot.title = element_text(face = "bold", size = 10.2))
+        strip.text = element_text(face = "bold", size = 8.4),
+        plot.title = element_text(size = 10.2))
 
 fig_comb <- p_top / p_bot + plot_layout(heights = c(1.05, 1.45))
 pdf("figs/fig_sobol_ari_master.pdf", width = 10.2, height = 8.4)
@@ -587,12 +597,12 @@ for (idx in seq_along(gens_show)) {
     geom_point(data = mean_df, aes(x = mx, y = my), color = "#DC2626", shape = 18, size = 3.2) +
     scale_fill_viridis_c(option = "mako", direction = -1, name = expression(tilde(J)[DEFI])) +
     coord_cartesian(xlim = c(2.0, 8.0), ylim = c(0.40, 1.80)) +
-    labs(title = sprintf("Gen %d: K~ = %.2f, sigma_rel = %.2f", g, h$mean_phys[1], h$mean_phys[2]),
+    labs(title = bquote(bold("Gen " * .(g) * ": " * tilde(K) * " = " * .(sprintf("%.2f", h$mean_phys[1])) * ", " * sigma[rel] * " = " * .(sprintf("%.2f", h$mean_phys[2])))),
          x = expression("Relaxed Cluster Count " * tilde(K)),
          y = if (idx == 1L) expression("Bandwidth Scale " * sigma[rel]) else NULL) +
     theme_bw(base_size = 8.5) +
     theme(legend.position = if (idx == 3L) "right" else "none",
-          panel.grid = element_blank(), plot.title = element_text(face = "bold", size = 8.8))
+          panel.grid = element_blank(), plot.title = element_text(size = 8.8))
 
   df_sc <- data.frame(x1 = pl_td$X[, 1], x2 = pl_td$X[, 2], cl = factor(cl_cur))
   bot_panels[[idx]] <- ggplot(df_sc, aes(x = x1, y = x2, color = cl)) +
