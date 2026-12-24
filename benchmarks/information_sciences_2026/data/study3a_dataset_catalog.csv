@@ -1,0 +1,27 @@
+"Dataset","Tier","Source","N","P","Reference_m"
+"Linear_K2_P8","GroundTruth","Synthetic linear factor",400,8,2
+"Linear_K3_P12","GroundTruth","Synthetic linear factor",400,12,3
+"Linear_K5_P25","GroundTruth","Synthetic linear factor",400,25,5
+"Linear_K6_P30","GroundTruth","Synthetic linear factor",400,30,6
+"Linear_K8_P40","GroundTruth","Synthetic linear factor",400,40,8
+"Linear_K10_P64","GroundTruth","High-D linear manifold",500,64,10
+"NL_Sin_K3_P15","GroundTruth","Nonlinear sin manifold",400,15,3
+"NL_Quad_K4_P20","GroundTruth","Nonlinear quad manifold",400,20,4
+"NL_Tanh_K5_P25","GroundTruth","Nonlinear tanh manifold",400,25,5
+"HeavyTail_K4_P20","GroundTruth","Heavy-tailed t4 manifold",400,20,4
+"HiCorr_r75_K5_P25","GroundTruth","High-corr latent (r=0.75)",400,25,5
+"WeakLoad_55_K4_P24","GroundTruth","Weak-loading (lam=0.55)",400,24,4
+"WeakHiCorr_K3_P18","GroundTruth","Weak+corr (lam=0.58,r=0.65)",400,18,3
+"SwissRoll_Lifted","GroundTruth","Lifted 2D Swiss Roll",400,12,2
+"SCurve3_P12","GroundTruth","Extrinsic-3D S-Curve",400,12,2
+"Ribbon_Lifted","GroundTruth","Lifted 2D Ribbon",400,10,2
+"HolzingerSwineford9","Psychometric","lavaan (real)",301,9,3
+"Ability_16","Psychometric","psychTools (real)",1248,16,4
+"BFI_25","Psychometric","psychTools (real)",500,25,5
+"Iris","UCI_Real","datasets (real UCI)",150,4,NA
+"Wine","UCI_Real","doBy (real UCI)",178,13,NA
+"Vehicle","UCI_Real","mlbench (real UCI)",846,18,NA
+"WDBC","UCI_Real","mclust (real UCI)",569,30,NA
+"Banknote","UCI_Real","mclust (real UCI)",200,6,NA
+"Thyroid","UCI_Real","mclust (real UCI)",215,5,NA
+"Glass","UCI_Real","mlbench (real UCI)",214,9,NA

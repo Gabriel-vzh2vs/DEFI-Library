@@ -1,0 +1,15 @@
+"Dataset","Suite","K_true","Best_minPts","DBCV","K_hat","Delta_K","ARI"
+"Atom","Syn",2,5,0.6797,2,0,1
+"Chainlink","Syn",2,5,0.7353,2,0,1
+"Lsun3D","Syn",4,15,0.5799,2,-2,0.5283
+"Target","Syn",6,5,0.5937,2,-4,0.9702
+"Tetra","Syn",4,10,0.3339,4,0,0.9933
+"TwoDiamonds","Syn",2,5,0.285,41,39,0.0606
+"WingNut","Syn",2,30,0.1618,2,0,0.7985
+"S4_VeryHard","Syn",3,20,0.7845,2,-1,0.5146
+"Overlap_Mock","Syn",3,25,0.4481,3,0,0.9028
+"WellSep_Mock","Syn",3,5,0.9574,3,0,1
+"Iris","UCI",3,5,0.6404,2,-1,0.5681
+"BreastCancer","UCI",2,5,0.3313,2,0,0.8191
+"Thyroid","UCI",3,5,0.2465,2,-1,0.2489
+"Banknote","UCI",2,20,0.2764,2,0,0.883

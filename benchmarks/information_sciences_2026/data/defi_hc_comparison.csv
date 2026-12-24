@@ -1,0 +1,85 @@
+"Dataset","Suite","N","P","K_true","Method","Selected","K_hat","Delta_K","ARI","Pool_Oracle_ARI","Oracle_Gap"
+"Atom","Synthetic/FCPS",800,3,2,"HC-Ward (Silhouette)","8_ward.D2",8,6,0.574040202875016,0.63822744339612,0.0641872405211047
+"Atom","Synthetic/FCPS",800,3,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,0.0986262181864304,0.63822744339612,0.53960122520969
+"Atom","Synthetic/FCPS",800,3,2,"HC-Pool (Silhouette)","8_ward.D2",8,6,0.574040202875016,1,0.425959797124984
+"Atom","Synthetic/FCPS",800,3,2,"HC-Pool (Calinski-Har.)","8_ward.D2",8,6,0.574040202875016,1,0.425959797124984
+"Atom","Synthetic/FCPS",800,3,2,"HC-Pool (Davies-Bould.)","8_complete",8,6,0.504428491916633,1,0.495571508083367
+"Atom","Synthetic/FCPS",800,3,2,"DEFI-HC (Full Pool)","2_ward.D2",2,0,0.0986262181864304,1,0.90137378181357
+"Chainlink","Synthetic/FCPS",1000,3,2,"HC-Ward (Silhouette)","8_ward.D2",8,6,0.257698353247839,0.357064425812155,0.0993660725643162
+"Chainlink","Synthetic/FCPS",1000,3,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,0.357064425812155,0.357064425812155,0
+"Chainlink","Synthetic/FCPS",1000,3,2,"HC-Pool (Silhouette)","8_ward.D2",8,6,0.257698353247839,1,0.742301646752161
+"Chainlink","Synthetic/FCPS",1000,3,2,"HC-Pool (Calinski-Har.)","8_ward.D2",8,6,0.257698353247839,1,0.742301646752161
+"Chainlink","Synthetic/FCPS",1000,3,2,"HC-Pool (Davies-Bould.)","8_ward.D2",8,6,0.257698353247839,1,0.742301646752161
+"Chainlink","Synthetic/FCPS",1000,3,2,"DEFI-HC (Full Pool)","2_complete",2,0,0.349921593839482,1,0.650078406160518
+"Lsun3D","Synthetic/FCPS",404,3,4,"HC-Ward (Silhouette)","5_ward.D2",5,1,0.662688121730121,0.989443889590705,0.326755767860584
+"Lsun3D","Synthetic/FCPS",404,3,4,"DEFI-HC (Ward Pool)","3_ward.D2",3,-1,0.989443889590705,0.989443889590705,0
+"Lsun3D","Synthetic/FCPS",404,3,4,"HC-Pool (Silhouette)","6_complete",6,2,0.67056617181979,0.989443889590705,0.318877717770915
+"Lsun3D","Synthetic/FCPS",404,3,4,"HC-Pool (Calinski-Har.)","7_ward.D2",7,3,0.530382149110519,0.989443889590705,0.459061740480185
+"Lsun3D","Synthetic/FCPS",404,3,4,"HC-Pool (Davies-Bould.)","5_complete",5,1,0.538311149108408,0.989443889590705,0.451132740482296
+"Lsun3D","Synthetic/FCPS",404,3,4,"DEFI-HC (Full Pool)","3_ward.D2",3,-1,0.989443889590705,0.989443889590705,0
+"Target","Synthetic/FCPS",770,2,6,"HC-Ward (Silhouette)","6_ward.D2",6,0,0.638779120247275,0.658268921995756,0.0194898017484815
+"Target","Synthetic/FCPS",770,2,6,"DEFI-HC (Ward Pool)","3_ward.D2",3,-3,0.491400394895086,0.658268921995756,0.16686852710067
+"Target","Synthetic/FCPS",770,2,6,"HC-Pool (Silhouette)","2_complete",2,-4,0.0291647235286193,1,0.970835276471381
+"Target","Synthetic/FCPS",770,2,6,"HC-Pool (Calinski-Har.)","7_ward.D2",7,1,0.623523060077474,1,0.376476939922526
+"Target","Synthetic/FCPS",770,2,6,"HC-Pool (Davies-Bould.)","5_average",5,-1,0.0582680253998486,1,0.941731974600151
+"Target","Synthetic/FCPS",770,2,6,"DEFI-HC (Full Pool)","3_ward.D2",3,-3,0.491400394895086,1,0.508599605104914
+"Tetra","Synthetic/FCPS",400,3,4,"HC-Ward (Silhouette)","4_ward.D2",4,0,0.967267633008765,0.967267633008765,0
+"Tetra","Synthetic/FCPS",400,3,4,"DEFI-HC (Ward Pool)","4_ward.D2",4,0,0.967267633008765,0.967267633008765,0
+"Tetra","Synthetic/FCPS",400,3,4,"HC-Pool (Silhouette)","4_average",4,0,0.993316527220373,0.993316527220373,0
+"Tetra","Synthetic/FCPS",400,3,4,"HC-Pool (Calinski-Har.)","4_average",4,0,0.993316527220373,0.993316527220373,0
+"Tetra","Synthetic/FCPS",400,3,4,"HC-Pool (Davies-Bould.)","4_average",4,0,0.993316527220373,0.993316527220373,0
+"Tetra","Synthetic/FCPS",400,3,4,"DEFI-HC (Full Pool)","4_average",4,0,0.993316527220373,0.993316527220373,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"HC-Ward (Silhouette)","2_ward.D2",2,0,1,1,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,1,1,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"HC-Pool (Silhouette)","2_ward.D2",2,0,1,1,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"HC-Pool (Calinski-Har.)","2_ward.D2",2,0,1,1,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"HC-Pool (Davies-Bould.)","2_ward.D2",2,0,1,1,0
+"TwoDiamonds","Synthetic/FCPS",800,2,2,"DEFI-HC (Full Pool)","2_ward.D2",2,0,1,1,0
+"WingNut","Synthetic/FCPS",1016,2,2,"HC-Ward (Silhouette)","2_ward.D2",2,0,0.601147745194899,0.601147745194899,0
+"WingNut","Synthetic/FCPS",1016,2,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,0.601147745194899,0.601147745194899,0
+"WingNut","Synthetic/FCPS",1016,2,2,"HC-Pool (Silhouette)","2_average",2,0,1,1,0
+"WingNut","Synthetic/FCPS",1016,2,2,"HC-Pool (Calinski-Har.)","2_average",2,0,1,1,0
+"WingNut","Synthetic/FCPS",1016,2,2,"HC-Pool (Davies-Bould.)","6_average",6,4,0.45371437661459,1,0.54628562338541
+"WingNut","Synthetic/FCPS",1016,2,2,"DEFI-HC (Full Pool)","2_average",2,0,1,1,0
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"HC-Ward (Silhouette)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"DEFI-HC (Ward Pool)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"HC-Pool (Silhouette)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"HC-Pool (Calinski-Har.)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"HC-Pool (Davies-Bould.)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"S4_VeryHard","Synthetic/FCPS",450,2,3,"DEFI-HC (Full Pool)","2_ward.D2",2,-1,0.477389672375044,0.698191039832319,0.220801367457275
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"HC-Ward (Silhouette)","2_ward.D2",2,-1,0.505774256090365,0.807403491385002,0.301629235294637
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"DEFI-HC (Ward Pool)","3_ward.D2",3,0,0.807403491385002,0.807403491385002,0
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"HC-Pool (Silhouette)","2_complete",2,-1,0.528847715348627,0.848693804288179,0.319846088939552
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"HC-Pool (Calinski-Har.)","3_average",3,0,0.848693804288179,0.848693804288179,0
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"HC-Pool (Davies-Bould.)","2_complete",2,-1,0.528847715348627,0.848693804288179,0.319846088939552
+"Overlap_Mock","Synthetic/FCPS",300,2,3,"DEFI-HC (Full Pool)","3_average",3,0,0.848693804288179,0.848693804288179,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"HC-Ward (Silhouette)","3_ward.D2",3,0,1,1,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"DEFI-HC (Ward Pool)","3_ward.D2",3,0,1,1,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"HC-Pool (Silhouette)","3_ward.D2",3,0,1,1,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"HC-Pool (Calinski-Har.)","3_ward.D2",3,0,1,1,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"HC-Pool (Davies-Bould.)","3_ward.D2",3,0,1,1,0
+"WellSep_Mock","Synthetic/FCPS",150,2,3,"DEFI-HC (Full Pool)","3_ward.D2",3,0,1,1,0
+"Iris","Real-World UCI",150,4,3,"HC-Ward (Silhouette)","2_ward.D2",2,-1,0.543751538837662,0.615322993214545,0.0715714543768833
+"Iris","Real-World UCI",150,4,3,"DEFI-HC (Ward Pool)","2_ward.D2",2,-1,0.543751538837662,0.615322993214545,0.0715714543768833
+"Iris","Real-World UCI",150,4,3,"HC-Pool (Silhouette)","2_average",2,-1,0.568115942028986,0.615322993214545,0.0472070511855595
+"Iris","Real-World UCI",150,4,3,"HC-Pool (Calinski-Har.)","2_average",2,-1,0.568115942028986,0.615322993214545,0.0472070511855595
+"Iris","Real-World UCI",150,4,3,"HC-Pool (Davies-Bould.)","3_average",3,0,0.562136425142658,0.615322993214545,0.0531865680718874
+"Iris","Real-World UCI",150,4,3,"DEFI-HC (Full Pool)","2_average",2,-1,0.568115942028986,0.615322993214545,0.0472070511855595
+"BreastCancer","Real-World UCI",683,9,2,"HC-Ward (Silhouette)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"BreastCancer","Real-World UCI",683,9,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"BreastCancer","Real-World UCI",683,9,2,"HC-Pool (Silhouette)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"BreastCancer","Real-World UCI",683,9,2,"HC-Pool (Calinski-Har.)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"BreastCancer","Real-World UCI",683,9,2,"HC-Pool (Davies-Bould.)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"BreastCancer","Real-World UCI",683,9,2,"DEFI-HC (Full Pool)","2_ward.D2",2,0,0.874210185188349,0.874210185188349,0
+"Thyroid","Real-World UCI",215,5,3,"HC-Ward (Silhouette)","3_ward.D2",3,0,0.585909785431645,0.585909785431645,0
+"Thyroid","Real-World UCI",215,5,3,"DEFI-HC (Ward Pool)","2_ward.D2",2,-1,0.39420226650218,0.585909785431645,0.191707518929466
+"Thyroid","Real-World UCI",215,5,3,"HC-Pool (Silhouette)","2_average",2,-1,0.0314074303922951,0.642261203829314,0.610853773437019
+"Thyroid","Real-World UCI",215,5,3,"HC-Pool (Calinski-Har.)","3_ward.D2",3,0,0.585909785431645,0.642261203829314,0.056351418397669
+"Thyroid","Real-World UCI",215,5,3,"HC-Pool (Davies-Bould.)","2_average",2,-1,0.0314074303922951,0.642261203829314,0.610853773437019
+"Thyroid","Real-World UCI",215,5,3,"DEFI-HC (Full Pool)","2_ward.D2",2,-1,0.39420226650218,0.642261203829314,0.248058937327135
+"Banknote","Real-World UCI",200,6,2,"HC-Ward (Silhouette)","2_ward.D2",2,0,0.960200080403878,0.960200080403878,0
+"Banknote","Real-World UCI",200,6,2,"DEFI-HC (Ward Pool)","2_ward.D2",2,0,0.960200080403878,0.960200080403878,0
+"Banknote","Real-World UCI",200,6,2,"HC-Pool (Silhouette)","2_ward.D2",2,0,0.960200080403878,0.960200080403878,0
+"Banknote","Real-World UCI",200,6,2,"HC-Pool (Calinski-Har.)","2_ward.D2",2,0,0.960200080403878,0.960200080403878,0
+"Banknote","Real-World UCI",200,6,2,"HC-Pool (Davies-Bould.)","3_ward.D2",3,1,0.791980314729782,0.960200080403878,0.168219765674095
+"Banknote","Real-World UCI",200,6,2,"DEFI-HC (Full Pool)","2_ward.D2",2,0,0.960200080403878,0.960200080403878,0

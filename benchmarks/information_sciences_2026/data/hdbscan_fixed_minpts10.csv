@@ -1,0 +1,15 @@
+"Dataset","Suite","K_true","minPts","K_hat","Delta_K","ARI"
+"Atom","Synthetic/FCPS",2,10,2,0,1
+"Chainlink","Synthetic/FCPS",2,10,2,0,1
+"Lsun3D","Synthetic/FCPS",4,10,3,-1,0.989443889590705
+"Target","Synthetic/FCPS",6,10,2,-4,0.970208678389979
+"Tetra","Synthetic/FCPS",4,10,4,0,0.993316527220373
+"TwoDiamonds","Synthetic/FCPS",2,10,2,0,1
+"WingNut","Synthetic/FCPS",2,10,4,2,0.833108887063272
+"S4_VeryHard","Synthetic/FCPS",3,10,2,-1,0.477389672375044
+"Overlap_Mock","Synthetic/FCPS",3,10,3,0,0.865456832702127
+"WellSep_Mock","Synthetic/FCPS",3,10,3,0,1
+"Iris","Real-World UCI",3,10,2,-1,0.568115942028986
+"BreastCancer","Real-World UCI",2,10,2,0,0.813661296140041
+"Thyroid","Real-World UCI",3,10,1,-2,0
+"Banknote","Real-World UCI",2,10,2,0,0.940601545150735

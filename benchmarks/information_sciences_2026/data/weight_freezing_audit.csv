@@ -1,0 +1,5 @@
+"Dataset","K_true","Free_K","Free_ARI","Free_cN","Free_gbal","Free_eta"
+"TwoDiamonds",2,3,0.7786,0.01,0.9758,0.05
+"Tetra",4,4,1,0.01,1.926,0.05
+"Overlap_Mock",3,3,0.9131,0.01,0.9758,0.05
+"Iris",3,2,0.5681,0.01,0.9964,0.05
