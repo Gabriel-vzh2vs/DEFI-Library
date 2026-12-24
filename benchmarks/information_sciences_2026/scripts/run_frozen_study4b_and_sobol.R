@@ -413,11 +413,13 @@ for (dn in sobol_ds_all) {
 
   extract_t <- function(obj, metric_nm) {
     S1 <- obj$S; ST <- obj$T
+    st_raw <- ifelse(is.finite(ST$original), ST$original, 0)
     data.frame(
       Dataset = dn, Included_In_Mean = (dn %in% sobol_ds_var),
       Metric = metric_nm, Parameter = param_names,
       S1 = ifelse(is.finite(S1$original), S1$original, 0),
-      ST = ifelse(is.finite(ST$original), ST$original, 0),
+      ST = pmin(1, pmax(0, st_raw)),
+      ST_Raw = st_raw,
       ST_Lo = ifelse(is.finite(ST$`min. c.i.`), pmax(0, ST$`min. c.i.`), 0),
       ST_Hi = ifelse(is.finite(ST$`max. c.i.`), pmin(1, pmax(0, ST$`max. c.i.`)), 0),
       Var_Output = var(obj$y),
