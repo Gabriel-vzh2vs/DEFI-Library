@@ -6,7 +6,7 @@
 
 Sys.setenv(
   R_MAKEVARS_USER = normalizePath(
-    "helpers/Makevars",
+    "DEFI_Applications/extensions/cmaes_soft_vs_hard/Makevars",
     mustWork = TRUE
   )
 )
@@ -22,9 +22,10 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 
-source("helpers/Soft_DEFI_Models.R")
+source("DEFI_Applications/extensions/soft_defi/Soft_DEFI_Models.R")
+source("DEFI_Applications/extensions/soft_defi/HardDEFIPaper/scripts/diffusion_gram_helper.R")
 
-out_data_dir <- "data"
+out_data_dir <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/data"
 dir.create(out_data_dir, recursive = TRUE, showWarnings = FALSE)
 
 # -----------------------------------------------------------------------------
@@ -35,6 +36,69 @@ Rcpp::sourceCpp(code = '
 #include <RcppArmadillo.h>
 #include <cmath>
 #include <algorithm>
+
+// Strictly PSD t-step self-tuning Diffusion Gram Kernel K^(t) + 1-step W_loc
+// [[Rcpp::export]]
+Rcpp::List build_diffusion_gram_cpp(const arma::mat& dmat,
+                                    int k_loc = 10,
+                                    int t_steps = 16,
+                                    double alpha_loc = 1.0) {
+    int n = dmat.n_rows;
+    int k_use = std::max(1, std::min(k_loc, n - 1));
+    int t_use = std::max(1, t_steps);
+    double a_sq = std::pow(std::max(alpha_loc, 1e-6), 2);
+    arma::vec sig_i(n);
+    arma::umat mask(n, n, arma::fill::zeros);
+    for (int i = 0; i < n; ++i) {
+        arma::vec col_i = dmat.col(i);
+        arma::uvec ord = arma::sort_index(col_i);
+        int nb_end = std::min(k_use + 1, n);
+        for (int r = 0; r < nb_end; ++r) { int j = ord(r); mask(i, j) = 1; mask(j, i) = 1; }
+        double v = col_i(ord(std::min(k_use, n - 1)));
+        if (!std::isfinite(v) || v <= 1e-8) {
+            double fallback = 1.0; int cnt = 0;
+            for (int r = 0; r < n; ++r) {
+                double dv = col_i(ord(r));
+                if (dv > 1e-8) { cnt++; fallback = dv; if (cnt == k_use) break; }
+            }
+            v = fallback;
+        }
+        sig_i(i) = v;
+    }
+    arma::mat W_knn(n, n, arma::fill::zeros);
+    for (int j = 0; j < n; ++j) {
+        W_knn(j, j) = 1.0;
+        for (int i = j + 1; i < n; ++i) {
+            if (mask(i, j) > 0) {
+                double d = dmat(i, j);
+                double w = std::exp(-(d * d) / (a_sq * sig_i(i) * sig_i(j)));
+                W_knn(i, j) = w; W_knn(j, i) = w;
+            }
+        }
+    }
+    arma::vec row_s = arma::sum(W_knn, 1);
+    arma::mat P_rw = W_knn;
+    for (int i = 0; i < n; ++i) P_rw.row(i) /= std::max(row_s(i), 1e-12);
+    arma::mat Pt = arma::eye<arma::mat>(n, n);
+    arma::mat base = P_rw;
+    int e = t_use;
+    while (e > 0) {
+        if ((e & 1) == 1) Pt = Pt * base;
+        e >>= 1;
+        if (e > 0) base = base * base;
+    }
+    arma::mat G = Pt * Pt.t();
+    arma::vec rn = arma::sqrt(arma::clamp(G.diag(), 1e-15, 1e300));
+    arma::mat K_psd = arma::clamp(G / (rn * rn.t()), 0.0, 1.0);
+    K_psd = 0.5 * (K_psd + K_psd.t());
+    K_psd.diag().ones();
+    arma::mat W2 = K_psd % K_psd;
+    double Hg = std::log2(((double)n * (double)n) / std::max(arma::accu(W2), 1e-15));
+    arma::mat W_loc = W_knn; W_loc.diag().zeros();
+    arma::vec deg = arma::sum(W_loc, 1);
+    return Rcpp::List::create(Rcpp::Named("W2") = W2, Rcpp::Named("W_loc") = W_loc,
+                              Rcpp::Named("deg") = deg, Rcpp::Named("Hg") = Hg);
+}
 
 // [[Rcpp::export]]
 arma::mat build_ms_W_cpp(const arma::mat& dsq, double sig_base,
@@ -414,10 +478,10 @@ for (dn in names(datasets14)) {
   max_k <- 8L
   dmat <- as.matrix(dist(X)); dsq <- dmat * dmat
   sig_base <- median(dmat[dmat > 0]); if (!is.finite(sig_base) || sig_base <= 0) sig_base <- 1.0
-  W_lap <- build_ms_W_cpp(dsq, sig_base, 0.8, 0.5, 0.0)
-  deg <- rowSums(W_lap); V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
-  W_u <- build_ms_W_cpp(dsq, sig_base, 0.8, 0.5, 1.0)
-  W2_ms <- W_u * W_u; Hg_ms <- log2((as.numeric(N)^2) / sum(W2_ms))
+  dg_def <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W_lap <- dg_def$W_loc
+  deg <- dg_def$deg; V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
+  W2_ms <- dg_def$W2; Hg_ms <- dg_def$Hg
   y_anchor <- build_anchor_Y(X, seed = 23L)
 
   # --- GMM Profiled Pool -> T0 (DEFI-Fixed) ---
@@ -475,7 +539,17 @@ for (dn in names(datasets14)) {
   ward_keys <- grep("_ward\\.D2$", hc_keys, value = TRUE)
   ward_oracle <- max(vapply(ward_keys, function(ky) adjustedRandIndex(y, hc_cls[[ky]]), numeric(1)))
 
-  # Frozen-Weight CMA-ES on Ward Pool (exact same 3-param frozen-weight sweep as GMM!)
+  # Fast spectral Diffusion-CMA-ES on Ward/Full Pool over (K_tilde, alpha_loc, t)
+  knn_h <- prep_diff_knn(dmat, k_loc = 10L)
+  sp_cache_h <- new.env(parent = emptyenv())
+  get_sp_h <- function(a_loc) {
+    a_q <- round(a_loc / 0.05) * 0.05; key <- sprintf("%.2f", a_q)
+    if (!exists(key, envir = sp_cache_h, inherits = FALSE))
+      assign(key, prep_diff_spectral(knn_h, alpha_loc = a_q, r_max = 60L), envir = sp_cache_h)
+    get(key, envir = sp_cache_h, inherits = FALSE)
+  }
+  hc_mi <- vapply(hc_cls, function(cl) calc_mi(cl, y_anchor), numeric(1))
+
   run_hc_cmaes <- function(keys_pool, is_full_pool = FALSE) {
     aris <- numeric(5); ks <- integer(5)
     k_vec <- as.integer(vapply(strsplit(keys_pool, "_"), `[`, character(1), 1L))
@@ -483,38 +557,27 @@ for (dn in names(datasets14)) {
       cma_seed <- c(10L, 23L, 42L, 77L, 0L)[s_i]
       fn_h <- function(par) {
         k_real <- max(2.0, min(as.numeric(max_k), par[1]))
-        sig_m  <- max(0.4, min(1.8, par[2]))
-        ms_r   <- max(0.2, min(0.8, par[3]))
-        Wl_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 0.0)
-        dg_t <- rowSums(Wl_t); Vt_t <- sum(dg_t); St_t <- sum(dg_t^2) + sum(Wl_t^2)
-        Wu_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 1.0)
-        W2_t <- Wu_t * Wu_t; Hg_t <- log2((as.numeric(N)^2) / sum(W2_t))
+        a_loc  <- max(0.6, min(1.8, par[2]))
+        t_st   <- as.integer(round(max(8.0, min(32.0, par[3]))))
+        sp_t <- get_sp_h(a_loc); phi_t <- build_phi_t(sp_t, t_steps = t_st)
         eval_at_k <- function(ki) {
           cands <- keys_pool[k_vec == ki]
           if (length(cands) == 0L) return(1e9)
-          min(vapply(cands, function(ky) {
-            eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, hc_cls[[ky]], y_anchor, Hg_t, P)$val
-          }, numeric(1)))
+          min(vapply(cands, function(ky) eval_hard_defi_spectral(sp_t, phi_t, hc_cls[[ky]], hc_mi[ky], P)$val, numeric(1)))
         }
         k_fl <- as.integer(floor(k_real)); k_ce <- as.integer(ceiling(k_real)); wk <- k_real - k_fl
         f1 <- eval_at_k(k_fl)
         if (k_fl == k_ce) return(f1)
         (1.0 - wk) * f1 + wk * eval_at_k(k_ce)
       }
-      opt_h <- cma_es_simple(fn_h, c(3.0, 0.8, 0.5), 0.35,
-                             c(2.0, 0.4, 0.2), c(as.numeric(max_k), 1.8, 0.8),
+      opt_h <- cma_es_simple(fn_h, c(3.0, 1.0, 16.0), 0.35,
+                             c(2.0, 0.6, 8.0), c(as.numeric(max_k), 1.8, 32.0),
                              max_evals = 100L, seed = cma_seed)
       ksel <- as.integer(round(opt_h$par[1]))
-      sig_m <- opt_h$par[2]; ms_r <- opt_h$par[3]
-      Wl_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 0.0)
-      dg_t <- rowSums(Wl_t); Vt_t <- sum(dg_t); St_t <- sum(dg_t^2) + sum(Wl_t^2)
-      Wu_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 1.0)
-      W2_t <- Wu_t * Wu_t; Hg_t <- log2((as.numeric(N)^2) / sum(W2_t))
+      sp_t <- get_sp_h(opt_h$par[2]); phi_t <- build_phi_t(sp_t, t_steps = as.integer(round(opt_h$par[3])))
       cands <- keys_pool[k_vec == ksel]
       if (length(cands) == 0L) cands <- keys_pool
-      scores <- vapply(cands, function(ky) {
-        eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, hc_cls[[ky]], y_anchor, Hg_t, P)$val
-      }, numeric(1))
+      scores <- vapply(cands, function(ky) eval_hard_defi_spectral(sp_t, phi_t, hc_cls[[ky]], hc_mi[ky], P)$val, numeric(1))
       best_ky <- cands[which.min(scores)]
       aris[s_i] <- adjustedRandIndex(y, hc_cls[[best_ky]])
       ks[s_i]   <- length(unique(hc_cls[[best_ky]]))
@@ -660,7 +723,10 @@ cat(sprintf("Overall (14): None=%.4f | SimpU=%.4f | SimpG=%.4f | SwpU=%.4f | Swp
 #    Using Exact Modern Frozen-Weight DEFI on 8 Reproducible Local Benchmarks
 # -----------------------------------------------------------------------------
 cat("\n=== AUDIT 3: Modern DEFI-HC Extended Benchmark (Replacing Legacy Table G.1) ===\n")
-data(Glass, package = "mlbench")
+data(HouseVotes84, package = "mlbench")
+hv_clean <- na.omit(HouseVotes84)
+hv_X <- sapply(hv_clean[, -1], function(col) as.numeric(as.factor(col)))
+hv_y <- as.integer(as.factor(hv_clean$Class))
 data(Ionosphere, package = "mlbench")
 iono_X <- apply(Ionosphere[, -c(2, ncol(Ionosphere))], 2, as.numeric) # drop constant V2
 data(wine, package = "doBy")
@@ -670,7 +736,7 @@ ext_ds <- list(
   Iris         = list(X = scale(as.matrix(iris[, 1:4])), y = as.integer(iris$Species)),
   Wine         = list(X = scale(as.matrix(wine[, -1])),  y = as.integer(as.factor(wine$Cult))),
   WingNut      = list(X = as.matrix(WingNut$Data),       y = as.integer(as.factor(WingNut$Cls))),
-  Glass        = list(X = scale(as.matrix(Glass[, -ncol(Glass)])), y = as.integer(as.factor(Glass$Type))),
+  HouseVotes84 = list(X = scale(as.matrix(hv_X)),        y = hv_y),
   Ionosphere   = list(X = scale(iono_X),                 y = as.integer(as.factor(Ionosphere$Class))),
   BreastCancer = list(X = scale(bc_X),                   y = bc_y),
   Thyroid      = list(X = scale(as.matrix(thyroid[, -1])), y = as.integer(as.factor(thyroid$Diagnosis))),
@@ -684,10 +750,10 @@ for (dn in names(ext_ds)) {
   max_k <- 8L
   dmat <- as.matrix(dist(X)); dsq <- dmat * dmat
   sig_base <- median(dmat[dmat > 0]); if (!is.finite(sig_base) || sig_base <= 0) sig_base <- 1.0
-  W_lap <- build_ms_W_cpp(dsq, sig_base, 0.8, 0.5, 0.0)
-  deg <- rowSums(W_lap); V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
-  W_u <- build_ms_W_cpp(dsq, sig_base, 0.8, 0.5, 1.0)
-  W2_ms <- W_u * W_u; Hg_ms <- log2((as.numeric(N)^2) / sum(W2_ms))
+  dg_def <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W_lap <- dg_def$W_loc
+  deg <- dg_def$deg; V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
+  W2_ms <- dg_def$W2; Hg_ms <- dg_def$Hg
   y_anchor <- build_anchor_Y(X, seed = 23L)
 
   # k-means (Sil)
@@ -721,36 +787,39 @@ for (dn in names(ext_ds)) {
   k_wd <- ward_keys[which.min(hc_defi[ward_keys])]
   k_fd <- names(hc_cls)[which.min(hc_defi)]
 
-  # Modern DEFI-HC Frozen-Weight CMA-ES on Full Pool
+  # Fast spectral Modern DEFI-HC 3D Diffusion-CMA-ES on Full Pool
+  knn_e <- prep_diff_knn(dmat, k_loc = 10L)
+  sp_cache_e <- new.env(parent = emptyenv())
+  get_sp_e <- function(a_loc) {
+    a_q <- round(a_loc / 0.05) * 0.05; key <- sprintf("%.2f", a_q)
+    if (!exists(key, envir = sp_cache_e, inherits = FALSE))
+      assign(key, prep_diff_spectral(knn_e, alpha_loc = a_q, r_max = 60L), envir = sp_cache_e)
+    get(key, envir = sp_cache_e, inherits = FALSE)
+  }
+  hc_mi_e <- vapply(hc_cls, function(cl) calc_mi(cl, y_anchor), numeric(1))
   hc_keys <- names(hc_cls)
   k_vec <- as.integer(vapply(strsplit(hc_keys, "_"), `[`, character(1), 1L))
   aris_c <- numeric(5); ks_c <- integer(5)
   for (s_i in 1:5) {
     fn_h <- function(par) {
       k_real <- max(2.0, min(as.numeric(max_k), par[1]))
-      sig_m <- max(0.4, min(1.8, par[2])); ms_r <- max(0.2, min(0.8, par[3]))
-      Wl_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 0.0)
-      dg_t <- rowSums(Wl_t); Vt_t <- sum(dg_t); St_t <- sum(dg_t^2) + sum(Wl_t^2)
-      Wu_t <- build_ms_W_cpp(dsq, sig_base, sig_m, ms_r, 1.0)
-      W2_t <- Wu_t * Wu_t; Hg_t <- log2((as.numeric(N)^2) / sum(W2_t))
+      a_loc <- max(0.6, min(1.8, par[2])); t_st <- as.integer(round(max(8.0, min(32.0, par[3]))))
+      sp_t <- get_sp_e(a_loc); phi_t <- build_phi_t(sp_t, t_steps = t_st)
       eval_k <- function(ki) {
         cands <- hc_keys[k_vec == ki]; if (length(cands) == 0L) return(1e9)
-        min(vapply(cands, function(ky) eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, hc_cls[[ky]], y_anchor, Hg_t, P)$val, numeric(1)))
+        min(vapply(cands, function(ky) eval_hard_defi_spectral(sp_t, phi_t, hc_cls[[ky]], hc_mi_e[ky], P)$val, numeric(1)))
       }
       k_fl <- as.integer(floor(k_real)); k_ce <- as.integer(ceiling(k_real)); wk <- k_real - k_fl
       f1 <- eval_k(k_fl); if (k_fl == k_ce) return(f1)
       (1.0 - wk) * f1 + wk * eval_k(k_ce)
     }
-    opt_h <- cma_es_simple(fn_h, c(3.0, 0.8, 0.5), 0.35,
-                           c(2.0, 0.4, 0.2), c(as.numeric(max_k), 1.8, 0.8),
+    opt_h <- cma_es_simple(fn_h, c(3.0, 1.0, 16.0), 0.35,
+                           c(2.0, 0.6, 8.0), c(as.numeric(max_k), 1.8, 32.0),
                            max_evals = 100L, seed = c(10L, 23L, 42L, 77L, 0L)[s_i])
     ksel <- as.integer(round(opt_h$par[1]))
-    Wl_t <- build_ms_W_cpp(dsq, sig_base, opt_h$par[2], opt_h$par[3], 0.0)
-    dg_t <- rowSums(Wl_t); Vt_t <- sum(dg_t); St_t <- sum(dg_t^2) + sum(Wl_t^2)
-    Wu_t <- build_ms_W_cpp(dsq, sig_base, opt_h$par[2], opt_h$par[3], 1.0)
-    W2_t <- Wu_t * Wu_t; Hg_t <- log2((as.numeric(N)^2) / sum(W2_t))
+    sp_t <- get_sp_e(opt_h$par[2]); phi_t <- build_phi_t(sp_t, t_steps = as.integer(round(opt_h$par[3])))
     cands <- hc_keys[k_vec == ksel]; if (length(cands) == 0L) cands <- hc_keys
-    sc <- vapply(cands, function(ky) eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, hc_cls[[ky]], y_anchor, Hg_t, P)$val, numeric(1))
+    sc <- vapply(cands, function(ky) eval_hard_defi_spectral(sp_t, phi_t, hc_cls[[ky]], hc_mi_e[ky], P)$val, numeric(1))
     bky <- cands[which.min(sc)]
     aris_c[s_i] <- adjustedRandIndex(y, hc_cls[[bky]])
     ks_c[s_i]   <- length(unique(hc_cls[[bky]]))

@@ -2,7 +2,7 @@
 % Please edit documentation in R/adaptive_kl_povm.R
 \name{build_self_tuning_diffusion_W}
 \alias{build_self_tuning_diffusion_W}
-\title{Build Strictly PSD Self-Tuning k-NN Diffusion Affinity Matrix}
+\title{Build PSD Self-Tuning k-NN Diffusion Affinity Matrix}
 \usage{
 build_self_tuning_diffusion_W(X = NULL, k_loc = 10L, dist_mat = NULL)
 }
@@ -14,7 +14,7 @@ build_self_tuning_diffusion_W(X = NULL, k_loc = 10L, dist_mat = NULL)
 \item{dist_mat}{Optional precomputed \eqn{n \times n} distance matrix.}
 }
 \value{
-Symmetric strictly PSD affinity matrix \eqn{W} with unit diagonal.
+Symmetric PSD affinity matrix \eqn{W} with exact unit diagonal.
 }
 \description{
 Constructs a local-density-adapted symmetric k-NN affinity \eqn{A}, forms

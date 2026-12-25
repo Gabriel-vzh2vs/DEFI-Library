@@ -21,9 +21,9 @@
 #      via C_adaptive_kl_povm_eg().
 # ==============================================================================
 
-# §1. Strictly PSD Self-Tuning k-NN Diffusion Affinity Matrix ------------------
+# §1. PSD Self-Tuning k-NN Diffusion Affinity Matrix ------------------
 
-#' Build Strictly PSD Self-Tuning k-NN Diffusion Affinity Matrix
+#' Build PSD Self-Tuning k-NN Diffusion Affinity Matrix
 #'
 #' Constructs a local-density-adapted symmetric k-NN affinity \eqn{A}, forms
 #' \eqn{P = D_A^{-1/2} A D_A^{-1/2}}, squares it to \eqn{K = P^2 \succeq 0},
@@ -32,7 +32,7 @@
 #' @param X Optional data matrix (\eqn{n \times d}); ignored if \code{dist_mat} is provided.
 #' @param k_loc Local neighborhood scale index (default \code{10L}).
 #' @param dist_mat Optional precomputed \eqn{n \times n} distance matrix.
-#' @return Symmetric strictly PSD affinity matrix \eqn{W} with unit diagonal.
+#' @return Symmetric PSD affinity matrix \eqn{W} with exact unit diagonal.
 #' @export
 build_self_tuning_diffusion_W <- function(X = NULL, k_loc = 10L, dist_mat = NULL) {
     if (is.null(dist_mat)) {
@@ -64,6 +64,122 @@ build_self_tuning_diffusion_W <- function(X = NULL, k_loc = 10L, dist_mat = NULL
     W <- 0.5 * (W + t(W))
     diag(W) <- 1.0
     W
+}
+
+#' Build Positive-Semidefinite Multi-Step Self-Tuning Diffusion Gram Kernel
+#'
+#' Constructs a symmetric self-tuning \eqn{k}-nearest-neighbor local affinity
+#' graph \eqn{W_{\mathrm{loc}}} with positive self-loops (\eqn{W_{ii} = 1}) and
+#' local scales \eqn{\sigma_i = d_{(k)}(x_i)} (Zelnik-Manor & Perona, 2004),
+#' forms the lazy row-stochastic Markov transition matrix
+#' \eqn{P = D_{\mathrm{loc}}^{-1} W_{\mathrm{loc}}}, propagates \eqn{t}
+#' diffusion steps to obtain \eqn{P^t}, and computes the cosine-normalized
+#' diffusion Gram kernel
+#' \deqn{K^{(t)}_{ij} = \frac{\langle P^t_{i\cdot}, P^t_{j\cdot}\rangle}{\|P^t_{i\cdot}\|_2 \|P^t_{j\cdot}\|_2} \in [0, 1].}
+#' Because \eqn{K^{(t)} = \Phi_t \Phi_t^\top} is an exact Gram matrix with unit
+#' diagonal, every cluster block state \eqn{\rho_c^{(t)} = K^{(t)}_{cc} / n_c}
+#' is positive semidefinite with exact unit diagonal without eigenvalue clipping, has exact zero
+#' cross-component leakage across disconnected manifolds for every \eqn{t \ge 1},
+#' and converges to conditional Renyi-2 entropy \eqn{H_2(T^\star \mid T)} in the
+#' metastable component limit.
+#'
+#' @param X Optional numeric data matrix (\eqn{n \times d}); ignored if
+#'   \code{dist_mat} is provided.
+#' @param k_loc Number of local nearest neighbors (default \code{10L}).
+#' @param t_steps Positive integer diffusion horizon \eqn{t} (default \code{16L}).
+#' @param alpha_loc Positive local bandwidth multiplier scaling
+#'   \eqn{\sigma_i \sigma_j} by \eqn{\alpha_{\mathrm{loc}}^2} (default \code{1.0}).
+#' @param dist_mat Optional precomputed symmetric \eqn{n \times n} Euclidean
+#'   distance matrix.
+#' @return A list containing:
+#' \describe{
+#'   \item{K}{Positive-semidefinite unit-diagonal diffusion Gram matrix \eqn{K^{(t)}}.}
+#'   \item{W2}{Elementwise squared matrix \eqn{(K^{(t)})^{\circ 2}}.}
+#'   \item{W_loc}{Zero-diagonal 1-step symmetric self-tuning \eqn{k}-NN affinity
+#'     graph for normalized-cut evaluation \eqn{\Omega_{\mathrm{graph}}}.}
+#'   \item{deg}{Degree vector (row sums of \code{W_loc}).}
+#'   \item{H_global}{Global Renyi-2 kernel entropy \eqn{\log_2(N^2 / \sum_{i,j} (K^{(t)}_{ij})^2)}.}
+#'   \item{k_loc, t_steps, alpha_loc}{Parameter metadata.}
+#' }
+#' @export
+build_diffusion_gram <- function(X = NULL, k_loc = 10L, t_steps = 16L,
+                                 alpha_loc = 1.0, dist_mat = NULL) {
+    if (is.null(dist_mat)) {
+        if (is.null(X))
+            stop("Either `X` or `dist_mat` must be provided.")
+        dist_mat <- sqrt(pmax(pairwise_dist_sq(as.matrix(X)), 0.0))
+    } else {
+        dist_mat <- as.matrix(dist_mat)
+    }
+    N <- nrow(dist_mat)
+    if (N <= 1L) {
+        return(list(
+            K = matrix(1.0, N, N), W2 = matrix(1.0, N, N),
+            W_loc = matrix(0.0, N, N), deg = rep(0.0, N),
+            H_global = 0.0, k_loc = as.integer(k_loc),
+            t_steps = as.integer(t_steps), alpha_loc = as.numeric(alpha_loc)
+        ))
+    }
+    k_use <- max(1L, min(as.integer(k_loc), N - 1L))
+    t_use <- max(1L, as.integer(t_steps))
+    a_sq <- max(as.numeric(alpha_loc), 1e-6)^2
+
+    # Local k-th nearest-neighbor scale with duplicate-point fallback
+    sig_i <- apply(dist_mat, 1L, function(r) {
+        sr <- sort(r)
+        v <- sr[min(k_use + 1L, N)]
+        if (!is.finite(v) || v <= 1e-8) {
+            pos <- sr[sr > 1e-8]
+            v <- if (length(pos) > 0L) pos[min(k_use, length(pos))] else 1.0
+        }
+        v
+    })
+
+    W_st <- exp(-(dist_mat^2) / (a_sq * outer(sig_i, sig_i)))
+    mask <- matrix(FALSE, N, N)
+    for (i in seq_len(N)) {
+        nn <- order(dist_mat[i, ])[seq_len(min(k_use + 1L, N))]
+        mask[i, nn] <- TRUE
+        mask[nn, i] <- TRUE
+    }
+    W_knn <- W_st * mask
+    diag(W_knn) <- 1.0
+    P_rw <- W_knn / pmax(rowSums(W_knn), 1e-12)
+
+    # Exact binary exponentiation P^t
+    Pt <- diag(N)
+    base <- P_rw
+    e <- t_use
+    while (e > 0L) {
+        if (bitwAnd(e, 1L) == 1L)
+            Pt <- Pt %*% base
+        e <- bitwShiftR(e, 1L)
+        if (e > 0L)
+            base <- base %*% base
+    }
+
+    G <- tcrossprod(Pt)
+    rn <- sqrt(pmax(diag(G), 1e-15))
+    K_psd <- pmin(pmax(G / outer(rn, rn), 0.0), 1.0)
+    K_psd <- 0.5 * (K_psd + t(K_psd))
+    diag(K_psd) <- 1.0
+
+    W2 <- K_psd * K_psd
+    Hg <- log2((as.numeric(N) * as.numeric(N)) / max(sum(W2), 1e-15))
+    W_loc <- W_knn
+    diag(W_loc) <- 0.0
+    deg <- rowSums(W_loc)
+
+    list(
+        K = K_psd,
+        W2 = W2,
+        W_loc = W_loc,
+        deg = deg,
+        H_global = Hg,
+        k_loc = k_use,
+        t_steps = t_use,
+        alpha_loc = as.numeric(alpha_loc)
+    )
 }
 
 # §2. Multiscale Characteristic RBF MMD^2 & Posterior Predictive Gate (g_PPC) --
@@ -248,8 +364,8 @@ compute_svd_graph_consistency_gate <- function(W, U0, delta0 = 0.12,
     Qr <- sv$u[, seq_len(r), drop = FALSE]
     E_opt <- sum(eigs[seq_len(r)])
     E_U0 <- sum(Qr * (L_sym %*% Qr))
-    hi_idx <- if (r < n_pos) (r + 1L):min(n_pos, 2L * r) else integer(0)
-    denom <- if (length(hi_idx) > 0L) sum(eigs[hi_idx]) - E_opt else 1.0
+    m_gap <- min(r, n_pos - r)
+    denom <- if (m_gap > 0L) sum(eigs[(r + 1L):(r + m_gap)]) - sum(eigs[seq_len(m_gap)]) else 1.0
     exc_rel <- max(0.0, E_U0 - E_opt) / max(denom, 1e-6)
     g_graph <- if (r < K) 0.0 else exp(-(exc_rel / delta0)^2)
 

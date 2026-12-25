@@ -6,7 +6,7 @@
 
 Sys.setenv(
   R_MAKEVARS_USER = normalizePath(
-    "helpers/Makevars",
+    "DEFI_Applications/extensions/cmaes_soft_vs_hard/Makevars",
     mustWork = TRUE
   )
 )
@@ -21,12 +21,12 @@ suppressPackageStartupMessages({
   library(ggplot2)
 })
 
-out_data_dir <- "data"
-out_fig_dir  <- "figs"
+out_data_dir <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/data"
+out_fig_dir  <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/figs"
 dir.create(out_data_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(out_fig_dir,  recursive = TRUE, showWarnings = FALSE)
 
-source("helpers/Soft_DEFI_Models.R")
+source("DEFI_Applications/extensions/soft_defi/Soft_DEFI_Models.R")
 
 Rcpp::sourceCpp(code = '
 #include <RcppArmadillo.h>

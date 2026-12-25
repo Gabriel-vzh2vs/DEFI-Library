@@ -114,13 +114,21 @@ get_vec <- function(df, method_name, col_name = "ARI") {
 }
 
 # Profiled-pool ARIs (all 14 datasets on identical within-K ICL-profiled pool)
-defi_fix_prof    <- get_vec(sp_all, "DEFI-Fixed (Profiled)", "ARI")
-defi_cma_prof    <- get_vec(sp_all, "DEFI-CMA-ES (Frozen Wts)", "ARI")
-defi_fix_all     <- get_vec(sp_all, "DEFI-Fixed (All Pool)", "ARI")
+# Pull 20-seed 3D Diffusion-CMA-ES from expanded_25_same_pool_cvis.csv for full consistency
+exp25 <- read.csv("data/expanded_25_same_pool_cvis.csv", stringsAsFactors = FALSE)
+get_exp14 <- function(pool_nm, meth_nm, col_nm = "ARI") {
+  sub <- exp25[exp25$Pool == pool_nm & exp25$Method == meth_nm, ]
+  sub <- sub[match(datasets_14, sub$Dataset), ]
+  stopifnot(all(sub$Dataset == datasets_14))
+  sub[[col_nm]]
+}
+defi_fix_prof    <- get_exp14("Profiled", "DEFI-Fixed",  "ARI")
+defi_cma_prof    <- get_exp14("Profiled", "DEFI-CMA-ES", "ARI")
+defi_fix_all     <- get_exp14("Complete", "DEFI-Unprof", "ARI")
 
-defi_fix_prof_dk <- abs(get_vec(sp_all, "DEFI-Fixed (Profiled)", "Delta_K"))
-defi_cma_prof_dk <- abs(get_vec(sp_all, "DEFI-CMA-ES (Frozen Wts)", "Delta_K"))
-defi_fix_all_dk  <- abs(get_vec(sp_all, "DEFI-Fixed (All Pool)", "Delta_K"))
+defi_fix_prof_dk <- abs(get_exp14("Profiled", "DEFI-Fixed",  "Delta_K"))
+defi_cma_prof_dk <- abs(get_exp14("Profiled", "DEFI-CMA-ES", "Delta_K"))
+defi_fix_all_dk  <- abs(get_exp14("Complete", "DEFI-Unprof", "Delta_K"))
 
 # Complete-pool classical CVIs
 bic_all <- get_vec(sp_all, "GMM (BIC)", "ARI")
@@ -215,7 +223,7 @@ rows[[length(rows)+1]] <- paired_boot_summary(get_hc("DEFI-HC Fixed (Full)", dat
 # 3. Study 3a: Reference Benchmarks (19) and Real-World UCI (7) [lower = better]
 # -----------------------------------------------------------------------------
 s3 <- read.csv("data/study3a_per_dataset.csv", stringsAsFactors = FALSE)
-s3_ref <- s3[s3$Tier %in% c("GroundTruth", "Psychometric"), ]
+s3_ref <- s3[!is.na(s3$true_m), ]
 s3_uci <- s3[s3$Tier == "UCI_Real", ]
 ref_ds <- unique(s3_ref$Dataset)
 uci_s3_ds <- unique(s3_uci$Dataset)
@@ -227,7 +235,7 @@ get_s3 <- function(df, method_name, ds, col) {
   sub[[col]]
 }
 
-for (comp in c("TEFI.vn", "Kaiser", "Parallel Analysis", "Sparse PCA", "VAE", "Isomap")) {
+for (comp in c("TEFI.vn", "Isomap (Elbow)", "Kaiser", "Parallel Analysis", "Velicer MAP", "Sparse PCA", "VAE")) {
   rows[[length(rows)+1]] <- paired_boot_summary(
     get_s3(s3_ref, "DEFI-DR", ref_ds, "abs_err"),
     get_s3(s3_ref, comp,      ref_ds, "abs_err"),
@@ -241,7 +249,7 @@ for (comp in c("TEFI.vn", "Kaiser", "Parallel Analysis", "Sparse PCA", "VAE", "I
     "Study 3a (19 Ref)", "Geo. Stress", "3a_Ref_Stress", FALSE, B
   )
 }
-for (comp in c("TEFI.vn", "Kaiser", "Parallel Analysis", "Sparse PCA", "VAE")) {
+for (comp in c("TEFI.vn", "Isomap (Elbow)", "Kaiser", "Parallel Analysis", "Velicer MAP", "Sparse PCA", "VAE")) {
   rows[[length(rows)+1]] <- paired_boot_summary(
     get_s3(s3_uci, "DEFI-DR", uci_s3_ds, "geo_stress"),
     get_s3(s3_uci, comp,      uci_s3_ds, "geo_stress"),

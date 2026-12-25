@@ -37,7 +37,7 @@ build_coupled_dep_W(
 \item{return_squared}{Logical; return \eqn{W_{\mathrm{dep}}^{\circ 2}}.}
 }
 \value{
-Symmetric strictly PSD \eqn{N \times N} matrix.
+Symmetric positive-semidefinite \eqn{N \times N} matrix.
 }
 \description{
 Forms \eqn{W_{\mathrm{dep}} = W_{\mathrm{feat}} \circ ((1 - \omega)\mathbf{1}\mathbf{1}^\top + \omega K_{\mathrm{dep}}) \succeq 0}

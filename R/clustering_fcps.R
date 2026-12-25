@@ -239,9 +239,12 @@ select_scale_soft_defi2 <- function(
     cache, mode = c("povm", "quad", "hard"), q = NULL,
     sigma_mult = 0.8, ms_ratio = 0.5, gamma1 = 1.0,
     gamma_ent = 2.0, gamma_bal = 0.35, profile_cov = TRUE,
-    allow_k1 = TRUE, scale_norm = TRUE, ent_order = 2L, H0 = 1.65
+    allow_k1 = TRUE, scale_norm = TRUE, ent_order = 2L, H0 = 1.65,
+    affinity = c("multiscale", "diffusion"), k_loc = 10L, t_steps = 16L,
+    alpha_loc = 1.0
 ) {
     mode <- match.arg(mode)
+    affinity <- match.arg(affinity)
     t0 <- proc.time()[["elapsed"]]
     N <- cache$N_data
     all_keys <- names(cache$soft_cache)
@@ -260,10 +263,17 @@ select_scale_soft_defi2 <- function(
     q_use <- if (!is.null(q)) as.numeric(q) else if (mode == "quad") 2.0 else 1.0
     is_hard <- (mode == "hard")
 
-    W2 <- build_multiscale_W(cache$dist_sq, cache$sig_base,
-                             sigma_mult = sigma_mult, ms_ratio = ms_ratio,
-                             diag_val = 1.0, return_squared = TRUE)
-    Hg <- log2((as.numeric(N) * as.numeric(N)) / sum(W2))
+    if (affinity == "diffusion") {
+        dg <- build_diffusion_gram(dist_mat = cache$dist_mat, k_loc = k_loc,
+                                   t_steps = t_steps, alpha_loc = alpha_loc)
+        W2 <- dg$W2
+        Hg <- dg$H_global
+    } else {
+        W2 <- build_multiscale_W(cache$dist_sq, cache$sig_base,
+                                 sigma_mult = sigma_mult, ms_ratio = ms_ratio,
+                                 diag_val = 1.0, return_squared = TRUE)
+        Hg <- log2((as.numeric(N) * as.numeric(N)) / sum(W2))
+    }
 
     is_large_asym <- (cache$init_g2 > 5.0 && N >= 500L)
     g2_use <- if (is_large_asym) cache$init_g2 else max(1.0, 0.08 * N / log(max(N, 3L)))
@@ -392,8 +402,11 @@ defi_cluster <- function(X, cols = NULL, scale_data = FALSE, max_k = 8L,
                          mode = c("povm", "quad"), refine = TRUE,
                          conflict_abstain = TRUE, conflict_thresh = 0.35,
                          sigma_mult = 0.8, allow_k1 = TRUE, k_loc = 10L,
-                         B_null = 40L, maxit = 250L, seed = 42L) {
+                         B_null = 40L, maxit = 250L, seed = 42L,
+                         affinity = c("multiscale", "diffusion"),
+                         t_steps = 16L, profile_cov = TRUE) {
     mode <- match.arg(mode)
+    affinity <- match.arg(affinity)
     t0 <- proc.time()[["elapsed"]]
     inp <- extract_user_matrix(X, cols = cols, scale_data = scale_data)
     X_mat <- inp$X
@@ -401,7 +414,9 @@ defi_cluster <- function(X, cols = NULL, scale_data = FALSE, max_k = 8L,
     cache <- build_defi_cluster_cache(X_mat, max_k = max_k, seed = seed)
     s1 <- select_scale_soft_defi2(cache, mode = mode, sigma_mult = sigma_mult,
                                   allow_k1 = allow_k1, scale_norm = TRUE,
-                                  ent_order = 2L)
+                                  ent_order = 2L, affinity = affinity,
+                                  k_loc = k_loc, t_steps = t_steps,
+                                  profile_cov = profile_cov)
 
     s2 <- NULL
     stage2_abstained <- FALSE
@@ -780,4 +795,182 @@ plot.defi_cluster <- function(x, type = c("clusters", "scores", "uncertainty", "
         draw_uncertainty()
     }
     invisible(x)
+}
+
+# §4. Likelihood-Free Frozen-Weight Hard-DEFI Diffusion-Gram Selection ---------
+
+#' Evaluate Frozen-Weight Hard-DEFI Criterion on a Diffusion-Gram Graph
+#'
+#' Computes the exact eigensolver-free scale-normalized Renyi-2 Hard-DEFI
+#' objective for a crisp partition \code{cls} using a precomputed
+#' \code{\link{build_diffusion_gram}} object \code{dg} and frozen structural
+#' weights \eqn{\omega_0 = (a_1=1.0, a_2=0.35, b=0.25, c_N=0.16, c_P=0.04,
+#' \gamma_{\mathrm{bal}}=2.0, \gamma_{\mathrm{frag}}=2.0, \eta=0.50)}.
+#'
+#' @param dg Output list from \code{\link{build_diffusion_gram}}.
+#' @param cls Integer or factor crisp cluster assignments of length \eqn{N}.
+#' @param P_dim Ambient feature dimension \eqn{P}.
+#' @param y_anchor Optional stability anchor partition vector of length \eqn{N};
+#'   if \code{NULL}, mutual information is omitted (\eqn{b = 0}).
+#' @param a1,a2,b,c_N,c_P,g_bal,g_frag,eta Frozen structural weights.
+#' @param H0 Reference global Renyi-2 entropy constant (default \code{1.65}).
+#' @param n_min Minimum cluster cardinality guard (default \code{5L}).
+#' @param tau_floor Normalized size-entropy balance floor (default \code{0.50}).
+#' @return A list with scalar \code{score} (lower is better) and pillar
+#'   components \code{K}, \code{dH_sn}, \code{H_N}, \code{mi}, \code{om_dim},
+#'   \code{om_floor}, \code{om_frag}, and \code{om_graph}.
+#' @export
+eval_hard_defi_diffusion <- function(dg, cls, P_dim, y_anchor = NULL,
+                                     a1 = 1.0, a2 = 0.35, b = 0.25,
+                                     c_N = 0.16, c_P = 0.04,
+                                     g_bal = 2.0, g_frag = 2.0, eta = 0.50,
+                                     H0 = 1.65, n_min = 5L, tau_floor = 0.50) {
+    cls_int <- as.integer(as.factor(cls))
+    N <- length(cls_int)
+    K <- max(cls_int)
+    if (K < 2L || N < 2L)
+        return(list(score = 1e9, K = K))
+    nc <- tabulate(cls_int, nbins = K)
+    if (any(nc < 2L))
+        return(list(score = 1e9, K = K))
+
+    U_bin <- matrix(0.0, nrow = N, ncol = K)
+    U_bin[cbind(seq_len(N), cls_int)] <- 1.0
+
+    # Exact O(N^2) block Frobenius purity & 1-step local normalized cut via BLAS
+    T_c <- colSums(U_bin * (dg$W2 %*% U_bin))
+    c_H <- if (dg$H_global > 1e-12) (H0 / dg$H_global) else 1.0
+    h_c <- pmax(0.0, log2((nc * nc) / pmax(T_c, 1e-15)))
+    dH_sn <- (c_H * sum(nc * h_c) / N) - H0
+
+    pc <- nc / N
+    H_N <- -sum(pc[pc > 0] * log(pc[pc > 0]))
+    H_norm <- H_N / log(K)
+    om_floor <- if (H_norm < tau_floor) (tau_floor - H_norm)^2 else 0.0
+    om_frag <- mean(nc < n_min)
+
+    vol_c <- as.numeric(crossprod(U_bin, dg$deg))
+    assoc_c <- colSums(U_bin * (dg$W_loc %*% U_bin))
+    cut_c <- pmax(0.0, vol_c - assoc_c)
+    om_graph <- mean(ifelse(vol_c > 1e-15, cut_c / vol_c, 1.0))
+
+    mi <- 0.0
+    if (!is.null(y_anchor) && b != 0.0) {
+        tab <- table(cls_int, as.integer(as.factor(y_anchor)))
+        p_xy <- tab / N
+        p_x <- rowSums(p_xy)
+        p_y <- colSums(p_xy)
+        nz <- p_xy > 0
+        mi <- sum(p_xy[nz] * log(p_xy[nz] / outer(p_x, p_y)[nz]))
+    }
+
+    om_dim <- (c_N + c_P * log(max(as.numeric(P_dim), 2.0)) / log(max(as.numeric(N), 3.0))) * K
+    score <- a1 * dH_sn + a2 * H_N - b * mi + om_dim +
+        g_bal * om_floor + g_frag * om_frag + eta * om_graph
+
+    list(
+        score = score, K = K, dH_sn = dH_sn, H_N = H_N, mi = mi,
+        om_dim = om_dim, om_floor = om_floor, om_frag = om_frag, om_graph = om_graph
+    )
+}
+
+#' Unprofiled Frozen-Weight Hard-DEFI Selection with Diffusion-Gram Kernel
+#'
+#' Performs strictly likelihood-free crisp partition selection across a complete
+#' candidate pool (e.g., all \pkg{mclust} covariance families from
+#' \code{\link{build_defi_cluster_cache}}, or a user-supplied list of crisp
+#' partitions) using the positive-semidefinite \eqn{t}-step self-tuning diffusion Gram
+#' kernel \code{\link{build_diffusion_gram}}. Unlike global Euclidean RBF
+#' affinities, the diffusion Gram kernel does not require within-\eqn{K} ICL
+#' covariance profiling (\code{profile_cov = FALSE} by default).
+#'
+#' @param X Numeric data matrix (\eqn{N \times P}).
+#' @param cache Optional candidate cache from \code{\link{build_defi_cluster_cache}}
+#'   (with \code{stabilized = FALSE} to include all 13 covariance families).
+#'   Ignored when \code{candidates} is provided.
+#' @param candidates Optional named list of integer/factor crisp partitions of
+#'   length \eqn{N}.
+#' @param max_k Maximum candidate cluster count when building a GMM cache
+#'   internally (default \code{8L}).
+#' @param k_loc Local nearest-neighbor scale for \code{\link{build_diffusion_gram}}
+#'   (default \code{10L}).
+#' @param t_steps Diffusion horizon \eqn{t} (default \code{16L}).
+#' @param alpha_loc Local bandwidth multiplier (default \code{1.0}).
+#' @param profile_cov Logical; restrict to within-\eqn{K} ICL-profiled models
+#'   (default \code{FALSE}, strictly likelihood-free).
+#' @param use_anchor Logical; construct jittered stability anchor \eqn{Y}
+#'   (default \code{TRUE}).
+#' @param seed RNG seed for stability anchor jitter (default \code{23L}).
+#' @return A list with \code{K}, \code{key}, \code{classification},
+#'   \code{score}, \code{scores}, \code{diffusion_gram}, and \code{anchor}.
+#' @export
+select_hard_defi_diffusion <- function(X, cache = NULL, candidates = NULL,
+                                       max_k = 8L, k_loc = 10L, t_steps = 16L,
+                                       alpha_loc = 1.0, profile_cov = FALSE,
+                                       use_anchor = TRUE, seed = 23L) {
+    X_mat <- as.matrix(X)
+    storage.mode(X_mat) <- "double"
+    N <- nrow(X_mat)
+    P_dim <- ncol(X_mat)
+    dist_mat <- sqrt(pmax(pairwise_dist_sq(X_mat), 0.0))
+    dg <- build_diffusion_gram(dist_mat = dist_mat, k_loc = k_loc,
+                               t_steps = t_steps, alpha_loc = alpha_loc)
+
+    y_anchor <- NULL
+    if (isTRUE(use_anchor)) {
+        set.seed(seed)
+        sds <- apply(X_mat, 2L, sd)
+        sds[!is.finite(sds) | sds <= 1e-10] <- 1.0
+        X_jit <- X_mat + matrix(rnorm(length(X_mat)), N, P_dim) *
+            matrix(0.1 * sds, N, P_dim, byrow = TRUE)
+        if (requireNamespace("mclust", quietly = TRUE)) {
+            fit_y <- tryCatch(
+                mclust::Mclust(X_jit, G = 2:min(max_k, N - 1L), verbose = FALSE),
+                error = function(e) NULL
+            )
+            if (!is.null(fit_y) && !is.null(fit_y$classification))
+                y_anchor <- as.integer(fit_y$classification)
+        }
+        if (is.null(y_anchor))
+            y_anchor <- as.integer(kmeans(X_jit, centers = min(3L, N - 1L), nstart = 10L)$cluster)
+    }
+
+    if (is.null(candidates)) {
+        if (is.null(cache)) {
+            cache <- build_defi_cluster_cache(X_mat, max_k = max_k,
+                                              stabilized = FALSE, adaptive = FALSE,
+                                              seed = seed)
+        }
+        all_keys <- names(cache$hard_cache)
+        if (isTRUE(profile_cov)) {
+            k_vals <- as.integer(vapply(strsplit(all_keys, "_"), `[`, character(1), 1L))
+            keys <- unname(unlist(tapply(seq_along(all_keys), k_vals, function(ix) {
+                all_keys[ix[which.max(cache$icl_cache[all_keys[ix]])]]
+            })))
+        } else {
+            keys <- all_keys
+        }
+        candidates <- cache$hard_cache[keys]
+    }
+    if (length(candidates) == 0L)
+        stop("No valid candidate partitions available.")
+    if (is.null(names(candidates)))
+        names(candidates) <- paste0("cand_", seq_along(candidates))
+
+    scores <- vapply(candidates, function(cl) {
+        eval_hard_defi_diffusion(dg, cl, P_dim = P_dim, y_anchor = y_anchor)$score
+    }, numeric(1))
+
+    best_idx <- which.min(scores)
+    best_cls <- as.integer(as.factor(candidates[[best_idx]]))
+
+    list(
+        K = length(unique(best_cls)),
+        key = names(candidates)[best_idx],
+        classification = best_cls,
+        score = as.numeric(scores[best_idx]),
+        scores = scores,
+        diffusion_gram = dg,
+        anchor = y_anchor
+    )
 }

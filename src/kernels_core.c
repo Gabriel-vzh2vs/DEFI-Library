@@ -466,7 +466,7 @@ C_adaptive_kl_povm_eg(SEXP s_Z, SEXP s_logU0, SEXP s_W2, SEXP s_Hg,
     H0 = asReal(s_H0);
     gbal = asReal(s_gbal);
 
-    c_H = H0 / defi_max(Hg, 1e-12);
+    c_H = (Hg > 1e-12) ? (H0 / Hg) : 1.0;
     coef = 2.0 * DEFI_INV_LN2;
 
     U   = (double *)R_alloc((size_t)p * (size_t)K, sizeof(double));

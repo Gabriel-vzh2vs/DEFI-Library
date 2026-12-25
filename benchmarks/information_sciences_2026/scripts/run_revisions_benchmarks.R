@@ -22,7 +22,7 @@
 
 Sys.setenv(
   R_MAKEVARS_USER = normalizePath(
-    "helpers/Makevars",
+    "DEFI_Applications/extensions/cmaes_soft_vs_hard/Makevars",
     mustWork = TRUE
   )
 )
@@ -39,14 +39,15 @@ suppressPackageStartupMessages({
   library(patchwork)
 })
 
-out_data_dir <- "data"
-out_fig_dir  <- "figs"
+out_data_dir <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/data"
+out_fig_dir  <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/figs"
 dir.create(out_data_dir, recursive = TRUE, showWarnings = FALSE)
 dir.create(out_fig_dir,  recursive = TRUE, showWarnings = FALSE)
 
 # Load Soft-DEFI reliability gates & adaptive KL-POVM simplex optimizer
-source("helpers/Soft_DEFI_Models.R")
-source("helpers/Soft_vs_Hard_CMAES_Models.R")
+source("DEFI_Applications/extensions/soft_defi/Soft_DEFI_Models.R")
+source("DEFI_Applications/extensions/soft_defi/HardDEFIPaper/scripts/diffusion_gram_helper.R")
+source("DEFI_Applications/extensions/cmaes_soft_vs_hard/Soft_vs_Hard_CMAES_Models.R")
 
 # =============================================================================
 # 1. C++ Exact Renyi-2 Kernels (Laplacian Delta H2, Scale-Norm R2, Discrete Swaps)
@@ -56,6 +57,66 @@ Rcpp::sourceCpp(code = '
 #include <cmath>
 #include <algorithm>
 // [[Rcpp::depends(RcppArmadillo)]]
+
+// Strictly PSD t-step self-tuning Diffusion Gram Kernel K^(t) + 1-step W_loc
+// [[Rcpp::export]]
+Rcpp::List build_diffusion_gram_cpp(const arma::mat& dmat, int k_loc = 10, int t_steps = 16, double alpha_loc = 1.0) {
+    int n = dmat.n_rows;
+    int k_use = std::max(1, std::min(k_loc, n - 1));
+    int t_use = std::max(1, t_steps);
+    double a_sq = std::pow(std::max(alpha_loc, 1e-6), 2);
+    arma::vec sig_i(n);
+    arma::umat mask(n, n, arma::fill::zeros);
+    for (int i = 0; i < n; ++i) {
+        arma::vec col_i = dmat.col(i);
+        arma::uvec ord = arma::sort_index(col_i);
+        int nb_end = std::min(k_use + 1, n);
+        for (int r = 0; r < nb_end; ++r) { int j = ord(r); mask(i, j) = 1; mask(j, i) = 1; }
+        double v = col_i(ord(std::min(k_use, n - 1)));
+        if (!std::isfinite(v) || v <= 1e-8) {
+            double fallback = 1.0; int cnt = 0;
+            for (int r = 0; r < n; ++r) {
+                double dv = col_i(ord(r));
+                if (dv > 1e-8) { cnt++; fallback = dv; if (cnt == k_use) break; }
+            }
+            v = fallback;
+        }
+        sig_i(i) = v;
+    }
+    arma::mat W_knn(n, n, arma::fill::zeros);
+    for (int j = 0; j < n; ++j) {
+        W_knn(j, j) = 1.0;
+        for (int i = j + 1; i < n; ++i) {
+            if (mask(i, j) > 0) {
+                double d = dmat(i, j);
+                double w = std::exp(-(d * d) / (a_sq * sig_i(i) * sig_i(j)));
+                W_knn(i, j) = w; W_knn(j, i) = w;
+            }
+        }
+    }
+    arma::vec row_s = arma::sum(W_knn, 1);
+    arma::mat P_rw = W_knn;
+    for (int i = 0; i < n; ++i) P_rw.row(i) /= std::max(row_s(i), 1e-12);
+    arma::mat Pt = arma::eye<arma::mat>(n, n);
+    arma::mat base = P_rw;
+    int e = t_use;
+    while (e > 0) {
+        if ((e & 1) == 1) Pt = Pt * base;
+        e >>= 1;
+        if (e > 0) base = base * base;
+    }
+    arma::mat G = Pt * Pt.t();
+    arma::vec rn = arma::sqrt(arma::clamp(G.diag(), 1e-15, 1e300));
+    arma::mat K_psd = arma::clamp(G / (rn * rn.t()), 0.0, 1.0);
+    K_psd = 0.5 * (K_psd + K_psd.t());
+    K_psd.diag().ones();
+    arma::mat W2 = K_psd % K_psd;
+    double Hg = std::log2(((double)n * (double)n) / std::max(arma::accu(W2), 1e-15));
+    arma::mat W_loc = W_knn; W_loc.diag().zeros();
+    arma::vec deg = arma::sum(W_loc, 1);
+    return Rcpp::List::create(Rcpp::Named("W2") = W2, Rcpp::Named("W_loc") = W_loc,
+                              Rcpp::Named("deg") = deg, Rcpp::Named("Hg") = Hg);
+}
 
 // [[Rcpp::export]]
 arma::mat build_ms_W_cpp(const arma::mat& dist_sq,
@@ -486,12 +547,11 @@ for (dn in names(datasets)) {
   sig_base <- median(dmat[dmat > 0])
   if (!is.finite(sig_base) || sig_base <= 0) sig_base <- 1.0
 
-  W_lap <- build_ms_W_cpp(dsq, sig_base, sig_mult = 0.8, ms_ratio = 0.5, diag_val = 0.0)
-  deg   <- rowSums(W_lap); V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
-
-  W_u   <- build_ms_W_cpp(dsq, sig_base, sig_mult = 0.8, ms_ratio = 0.5, diag_val = 1.0)
-  W2_ms <- W_u * W_u
-  Hg_ms <- log2((as.numeric(N)^2) / sum(W2_ms))
+  dg_def <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W_lap <- dg_def$W_loc
+  deg   <- dg_def$deg; V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
+  W2_ms <- dg_def$W2
+  Hg_ms <- dg_def$Hg
 
   y_anchor <- build_anchor_Y(X, seed = 23L)
 
@@ -546,30 +606,35 @@ for (dn in names(datasets)) {
   k_defi_all  <- all_keys[which.min(pool_defi_univ)]
   k_defi_prof <- prof_keys[which.min(pool_defi_univ[prof_keys])]
 
-  # Frozen-Weight CMA-ES (optimizing ONLY K_cont, sigma_mult, ms_ratio;
-  # ALL 8 criterion weights strictly frozen; ZERO topological pre-conditioning!)
+  # Fast spectral Frozen-Weight 3D Diffusion-CMA-ES
+  knn_r <- prep_diff_knn(dmat, k_loc = 10L)
+  sp_cache_r <- new.env(parent = emptyenv())
+  get_sp_r <- function(a_loc) {
+    a_q <- round(a_loc / 0.05) * 0.05; key <- sprintf("%.2f", a_q)
+    if (!exists(key, envir = sp_cache_r, inherits = FALSE))
+      assign(key, prep_diff_spectral(knn_r, alpha_loc = a_q, r_max = 60L), envir = sp_cache_r)
+    get(key, envir = sp_cache_r, inherits = FALSE)
+  }
+  prof_mi_r <- vapply(prof_keys, function(ky) calc_mi_plugin(pool_cls[[ky]], y_anchor), numeric(1))
   fcma_aris <- numeric(5); fcma_ks <- integer(5)
   for (s_i in 1:5) {
     cma_seed <- c(10L, 23L, 42L, 77L, 0L)[s_i]
     fn_fw <- function(par) {
       k_real <- max(2.0, min(as.numeric(max_k), par[1]))
-      sig_m  <- max(0.4, min(1.8, par[2]))
-      ms_r   <- max(0.2, min(0.8, par[3]))
-      Wl_t <- build_ms_W_cpp(dsq, sig_base, sig_mult = sig_m, ms_ratio = ms_r, diag_val = 0.0)
-      dg_t <- rowSums(Wl_t); Vt_t <- sum(dg_t); St_t <- sum(dg_t^2) + sum(Wl_t^2)
-      Wu_t <- build_ms_W_cpp(dsq, sig_base, sig_mult = sig_m, ms_ratio = ms_r, diag_val = 1.0)
-      W2_t <- Wu_t * Wu_t; Hg_t <- log2((as.numeric(N)^2) / sum(W2_t))
+      a_loc  <- max(0.6, min(1.8, par[2]))
+      t_st   <- as.integer(round(max(8.0, min(32.0, par[3]))))
+      sp_t <- get_sp_r(a_loc); phi_t <- build_phi_t(sp_t, t_steps = t_st)
       k_fl <- as.integer(floor(k_real)); k_ce <- as.integer(ceiling(k_real)); wk <- k_real - k_fl
       kf <- prof_keys[which(as.integer(vapply(strsplit(prof_keys, "_"), `[`, character(1), 1L)) == k_fl)]
       kc <- prof_keys[which(as.integer(vapply(strsplit(prof_keys, "_"), `[`, character(1), 1L)) == k_ce)]
       if (length(kf) == 0L) return(1e9)
-      f1 <- eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, pool_cls[[kf[1]]], y_anchor, Hg_t, P)$val
+      f1 <- eval_hard_defi_spectral(sp_t, phi_t, pool_cls[[kf[1]]], prof_mi_r[kf[1]], P)$val
       if (k_fl == k_ce || length(kc) == 0L) return(f1)
-      f2 <- eval_universal_hard_defi(W2_t, Wl_t, dg_t, Vt_t, St_t, pool_cls[[kc[1]]], y_anchor, Hg_t, P)$val
+      f2 <- eval_hard_defi_spectral(sp_t, phi_t, pool_cls[[kc[1]]], prof_mi_r[kc[1]], P)$val
       (1.0 - wk) * f1 + wk * f2
     }
-    opt_fw <- cma_es_traced(fn = fn_fw, x0 = c(3.0, 0.8, 0.5), sigma0 = 0.35,
-                            lower = c(2.0, 0.4, 0.2), upper = c(as.numeric(max_k), 1.8, 0.8),
+    opt_fw <- cma_es_traced(fn = fn_fw, x0 = c(3.0, 1.0, 16.0), sigma0 = 0.35,
+                            lower = c(2.0, 0.6, 8.0), upper = c(as.numeric(max_k), 1.8, 32.0),
                             max_evals = 100L, seed = cma_seed)
     ksel <- as.integer(round(opt_fw$par[1]))
     kysel <- prof_keys[which(as.integer(vapply(strsplit(prof_keys, "_"), `[`, character(1), 1L)) == ksel)]
@@ -865,20 +930,15 @@ print(df_diag)
 
 # Shift each component curve by its K=2 baseline OR plot raw values clearly?
 # Raw values on two clean facets show exact opposing slopes AND the clean valley at K*!
+df_diag$Dataset <- factor(df_diag$Dataset, levels = c("TwoDiamonds (K* = 2)", "Tetra (K* = 4)"))
+
 df_diag_long <- df_diag %>%
   pivot_longer(
     cols = c(Spectral, Partition, Relevance, Regularizers, Combined_DEFI),
     names_to = "Component", values_to = "Value"
   ) %>%
   mutate(Component = factor(Component,
-    levels = c("Spectral", "Partition", "Relevance", "Regularizers", "Combined_DEFI"),
-    labels = c(
-      "Spectral differential (a1 * Delta H2)",
-      "Partition entropy (a2 * H_N)",
-      "Relevance anchor (-b * I(T; Y))",
-      "Structural regularizers (Omega)",
-      "Combined DEFI (J_DEFI)"
-    )
+    levels = c("Spectral", "Partition", "Relevance", "Regularizers", "Combined_DEFI")
   ))
 
 mins_df <- df_diag_long %>%
@@ -886,37 +946,36 @@ mins_df <- df_diag_long %>%
   slice_min(Value, n = 1, with_ties = FALSE) %>%
   ungroup()
 
+math_labels <- c(
+  Spectral      = expression("Diffusion spectral (" * a[1] * "\u0394" * bar(H)[2]^(t) * ")"),
+  Partition     = expression("Partition entropy (" * a[2] * hat(H)[N] * ")"),
+  Relevance     = expression("Relevance anchor (" * -b * hat(I)[N](T * ";" * Y) * ")"),
+  Regularizers  = expression("Structural regularizers (" * "\u03A9"[reg] * ")"),
+  Combined_DEFI = expression("Combined DEFI (" * hat(J)[DEFI] * ")")
+)
+
 p_diag <- ggplot(df_diag_long, aes(x = K, y = Value, color = Component, linetype = Component, linewidth = Component)) +
   geom_vline(aes(xintercept = K_true), linetype = "dashed", color = "#64748B", linewidth = 0.65) +
   geom_line() +
-  geom_point(size = 1.9) +
-  geom_point(data = mins_df %>% filter(Component == "Combined DEFI (J_DEFI)"),
-             size = 3.8, shape = 21, fill = "#FFFFFF", stroke = 1.4, show.legend = FALSE) +
+  geom_point(size = 2.0) +
+  geom_point(data = mins_df %>% filter(Component == "Combined_DEFI"),
+             size = 4.0, shape = 21, fill = "#FFFFFF", stroke = 1.4, show.legend = FALSE) +
   facet_wrap(~Dataset, scales = "free_y", ncol = 2) +
   scale_x_continuous(breaks = 2:8) +
-  scale_color_manual(values = c(
-    "Spectral differential (a1 * Delta H2)" = "#1D4ED8",
-    "Partition entropy (a2 * H_N)"          = "#D97706",
-    "Relevance anchor (-b * I(T; Y))"       = "#0F766E",
-    "Structural regularizers (Omega)"       = "#7C3AED",
-    "Combined DEFI (J_DEFI)"                = "#111827"
-  )) +
-  scale_linetype_manual(values = c(
-    "Spectral differential (a1 * Delta H2)" = "longdash",
-    "Partition entropy (a2 * H_N)"          = "dotdash",
-    "Relevance anchor (-b * I(T; Y))"       = "dotted",
-    "Structural regularizers (Omega)"       = "twodash",
-    "Combined DEFI (J_DEFI)"                = "solid"
-  )) +
-  scale_linewidth_manual(values = c(
-    "Spectral differential (a1 * Delta H2)" = 0.85,
-    "Partition entropy (a2 * H_N)"          = 0.85,
-    "Relevance anchor (-b * I(T; Y))"       = 0.85,
-    "Structural regularizers (Omega)"       = 0.85,
-    "Combined DEFI (J_DEFI)"                = 1.35
-  )) +
+  scale_color_manual(
+    values = c(Spectral = "#1D4ED8", Partition = "#D97706", Relevance = "#0F766E", Regularizers = "#7C3AED", Combined_DEFI = "#111827"),
+    labels = math_labels
+  ) +
+  scale_linetype_manual(
+    values = c(Spectral = "longdash", Partition = "dotdash", Relevance = "dotted", Regularizers = "twodash", Combined_DEFI = "solid"),
+    labels = math_labels
+  ) +
+  scale_linewidth_manual(
+    values = c(Spectral = 0.85, Partition = 0.85, Relevance = 0.85, Regularizers = 0.85, Combined_DEFI = 1.35),
+    labels = math_labels
+  ) +
   labs(
-    x = "Candidate Community Count (K)",
+    x = expression("Candidate Community Count (" * K * ")"),
     y = "Per-Observation Objective Contribution",
     color = NULL, linetype = NULL, linewidth = NULL
   ) +
@@ -924,7 +983,7 @@ p_diag <- ggplot(df_diag_long, aes(x = K, y = Value, color = Component, linetype
   theme(
     legend.position = "bottom",
     legend.box = "horizontal",
-    legend.text = element_text(size = 8.5),
+    legend.text = element_text(size = 8.8),
     strip.text = element_text(face = "bold", size = 10.5),
     panel.grid.minor = element_blank(),
     panel.grid.major = element_line(color = "#E5E7EB", linewidth = 0.35),
@@ -933,7 +992,11 @@ p_diag <- ggplot(df_diag_long, aes(x = K, y = Value, color = Component, linetype
   ) +
   guides(color = guide_legend(nrow = 2, byrow = TRUE))
 
-pdf(file.path(out_fig_dir, "fig_entropy_component_diagnostic.pdf"), width = 8.4, height = 4.2)
+if (identical(Sys.info()[["sysname"]], "Darwin")) {
+  grDevices::quartz(type = "pdf", file = file.path(out_fig_dir, "fig_entropy_component_diagnostic.pdf"), width = 8.4, height = 4.2)
+} else {
+  grDevices::cairo_pdf(file.path(out_fig_dir, "fig_entropy_component_diagnostic.pdf"), width = 8.4, height = 4.2)
+}
 print(p_diag)
 dev.off()
 

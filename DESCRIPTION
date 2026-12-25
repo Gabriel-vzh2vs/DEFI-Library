@@ -2,13 +2,16 @@ Package: DEFI
 Type: Package
 Title: Double Entropy Fit Index for Soft Clustering, Anomaly Detection,
     Streaming, Trees, Spatiotemporal Inference, and Factor Analysis
-Version: 1.0.0
+Version: 1.1.0
 Authors@R: person("Gabriel", "Lawrence", role = c("aut", "cre"),
     email = "136981843+Gabriel-vzh2vs@users.noreply.github.com")
 Description: Implements the Double Entropy Fit Index (DEFI) and its modern
     soft-partitioning extensions in compiled C99 and base R with zero external
-    C/C++ dependencies. Includes the Quantum POVM and Quadratic congruence
-    operators, Hellmann-Feynman analytic gradients, eigensolver-free O(K N^2)
+    C/C++ dependencies. Includes the positive-semidefinite t-step
+    self-tuning Diffusion Gram kernel with exact unit diagonal
+    (build_diffusion_gram, eval_hard_defi_diffusion,
+    select_hard_defi_diffusion) for likelihood-free Hard-DEFI and Soft-DEFI partition selection, the Quantum POVM and Quadratic
+    congruence operators, Hellmann-Feynman analytic gradients, eigensolver-free O(K N^2)
     Renyi-2 Soft-DEFI-2-ICL with global scale normalization, the SVD-patched
     Global Adaptive KL-POVM simplex refinement algorithm
     (optimize_adaptive_kl_povm_defi), Marchenko-Pastur and Gibbs-Grassmannian

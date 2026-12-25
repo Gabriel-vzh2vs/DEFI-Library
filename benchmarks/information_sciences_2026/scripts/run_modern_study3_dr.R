@@ -21,7 +21,7 @@
 
 Sys.setenv(
   R_MAKEVARS_USER = normalizePath(
-    "helpers/Makevars",
+    "DEFI_Applications/extensions/cmaes_soft_vs_hard/Makevars",
     mustWork = TRUE
   )
 )
@@ -44,7 +44,7 @@ suppressPackageStartupMessages({
   library(dplyr)
 })
 
-out_data_dir <- "data"
+out_data_dir <- "DEFI_Applications/extensions/soft_defi/HardDEFIPaper/data"
 dir.create(out_data_dir, recursive = TRUE, showWarnings = FALSE)
 
 # -----------------------------------------------------------------------------
@@ -55,6 +55,69 @@ Rcpp::sourceCpp(code = '
 #include <RcppArmadillo.h>
 #include <cmath>
 #include <algorithm>
+
+// Strictly PSD t-step self-tuning Diffusion Gram Kernel K^(t) + 1-step W_loc
+// [[Rcpp::export]]
+Rcpp::List build_diffusion_gram_cpp(const arma::mat& dmat,
+                                    int k_loc = 10,
+                                    int t_steps = 16,
+                                    double alpha_loc = 1.0) {
+    int n = dmat.n_rows;
+    int k_use = std::max(1, std::min(k_loc, n - 1));
+    int t_use = std::max(1, t_steps);
+    double a_sq = std::pow(std::max(alpha_loc, 1e-6), 2);
+    arma::vec sig_i(n);
+    arma::umat mask(n, n, arma::fill::zeros);
+    for (int i = 0; i < n; ++i) {
+        arma::vec col_i = dmat.col(i);
+        arma::uvec ord = arma::sort_index(col_i);
+        int nb_end = std::min(k_use + 1, n);
+        for (int r = 0; r < nb_end; ++r) { int j = ord(r); mask(i, j) = 1; mask(j, i) = 1; }
+        double v = col_i(ord(std::min(k_use, n - 1)));
+        if (!std::isfinite(v) || v <= 1e-8) {
+            double fallback = 1.0; int cnt = 0;
+            for (int r = 0; r < n; ++r) {
+                double dv = col_i(ord(r));
+                if (dv > 1e-8) { cnt++; fallback = dv; if (cnt == k_use) break; }
+            }
+            v = fallback;
+        }
+        sig_i(i) = v;
+    }
+    arma::mat W_knn(n, n, arma::fill::zeros);
+    for (int j = 0; j < n; ++j) {
+        W_knn(j, j) = 1.0;
+        for (int i = j + 1; i < n; ++i) {
+            if (mask(i, j) > 0) {
+                double d = dmat(i, j);
+                double w = std::exp(-(d * d) / (a_sq * sig_i(i) * sig_i(j)));
+                W_knn(i, j) = w; W_knn(j, i) = w;
+            }
+        }
+    }
+    arma::vec row_s = arma::sum(W_knn, 1);
+    arma::mat P_rw = W_knn;
+    for (int i = 0; i < n; ++i) P_rw.row(i) /= std::max(row_s(i), 1e-12);
+    arma::mat Pt = arma::eye<arma::mat>(n, n);
+    arma::mat base = P_rw;
+    int e = t_use;
+    while (e > 0) {
+        if ((e & 1) == 1) Pt = Pt * base;
+        e >>= 1;
+        if (e > 0) base = base * base;
+    }
+    arma::mat G = Pt * Pt.t();
+    arma::vec rn = arma::sqrt(arma::clamp(G.diag(), 1e-15, 1e300));
+    arma::mat K_psd = arma::clamp(G / (rn * rn.t()), 0.0, 1.0);
+    K_psd = 0.5 * (K_psd + K_psd.t());
+    K_psd.diag().ones();
+    arma::mat W2 = K_psd % K_psd;
+    double Hg = std::log2(((double)n * (double)n) / std::max(arma::accu(W2), 1e-15));
+    arma::mat W_loc = W_knn; W_loc.diag().zeros();
+    arma::vec deg = arma::sum(W_loc, 1);
+    return Rcpp::List::create(Rcpp::Named("W2") = W2, Rcpp::Named("W_loc") = W_loc,
+                              Rcpp::Named("deg") = deg, Rcpp::Named("Hg") = Hg);
+}
 
 // [[Rcpp::export]]
 arma::mat build_ms_W_cpp(const arma::mat& dsq, double sig_base,
@@ -378,29 +441,142 @@ run_modern_defi_dr <- function(X, precomp, max_m = NULL, seed = 23L) {
 }
 
 # -----------------------------------------------------------------------------
-# 4. Competitor Dimensionality Estimators (Strictly Unsupervised)
+# 4. Competitor Dimensionality Estimators (11 Fair, Principled Baselines)
 # -----------------------------------------------------------------------------
-run_isomap_baseline <- function(X, precomp) {
-  p <- ncol(X)
-  vals <- pmax(0, precomp$eig_b$values)
-  m <- sum(vals > mean(vals))
-  m <- max(1L, min(as.integer(m), p - 1L))
-  Z <- precomp$eig_b$vectors[, seq_len(m), drop = FALSE] %*%
-    diag(sqrt(precomp$vals_pos[seq_len(m)]), m)
-  list(m = m, scores = Z)
+# Helper: Kneedle / secant-line maximum-distance elbow detector on decreasing curve y(1..M)
+detect_secant_elbow <- function(y_vals) {
+  L <- length(y_vals)
+  if (L <= 2L) return(1L)
+  x_norm <- (seq_len(L) - 1) / (L - 1)
+  y_span <- max(y_vals) - min(y_vals)
+  if (!is.finite(y_span) || y_span <= 1e-12) return(1L)
+  y_norm <- (y_vals - min(y_vals)) / y_span
+  dx <- x_norm[L] - x_norm[1]
+  dy <- y_norm[L] - y_norm[1]
+  denom <- sqrt(dx^2 + dy^2)
+  # Signed/unsigned perpendicular distance below the secant line (convex elbow)
+  dists <- abs(dy * x_norm - dx * y_norm + x_norm[L] * y_norm[1] - y_norm[L] * x_norm[1]) / denom
+  as.integer(which.max(dists))
 }
 
+# 1. Classical Isomap with Tenenbaum et al. (2000) residual-variance elbow (1 - R^2)
+run_isomap_elbow <- function(X, precomp) {
+  p <- ncol(X)
+  M_iso <- min(20L, p - 1L)
+  d_geo_vec <- precomp$d_geo[upper.tri(precomp$d_geo)]
+  res_var <- numeric(M_iso)
+  for (m in seq_len(M_iso)) {
+    Z_m <- precomp$eig_b$vectors[, seq_len(m), drop = FALSE] %*%
+      diag(sqrt(precomp$vals_pos[seq_len(m)]), m)
+    d_z_vec <- as.matrix(dist(Z_m))[upper.tri(precomp$d_geo)]
+    r_val <- suppressWarnings(cor(d_geo_vec, d_z_vec))
+    res_var[m] <- if (is.finite(r_val)) max(0, 1 - r_val^2) else 1.0
+  }
+  m_sel <- detect_secant_elbow(res_var)
+  m_sel <- max(1L, min(m_sel, p - 1L))
+  Z <- precomp$eig_b$vectors[, seq_len(m_sel), drop = FALSE] %*%
+    diag(sqrt(precomp$vals_pos[seq_len(m_sel)]), m_sel)
+  list(m = m_sel, scores = Z)
+}
+
+# 2. Levina & Bickel (2004, NeurIPS) Maximum Likelihood Intrinsic Dimension Estimator
+run_levina_bickel <- function(X, precomp, k = 10L) {
+  n <- nrow(X); p <- ncol(X)
+  dmat <- as.matrix(dist(X))
+  k_use <- min(k, n - 1L)
+  m_loc <- numeric(n)
+  for (i in seq_len(n)) {
+    ds <- sort(dmat[i, ])[-1]
+    ds <- ds[ds > 1e-10]
+    if (length(ds) < 3L) { m_loc[i] <- NA_real_; next }
+    kk <- min(k_use, length(ds))
+    tk <- ds[kk]
+    ratios <- log(tk / ds[seq_len(kk - 1L)])
+    denom <- mean(ratios)
+    m_loc[i] <- if (is.finite(denom) && denom > 1e-8) 1.0 / denom else NA_real_
+  }
+  m_est <- round(mean(m_loc, na.rm = TRUE))
+  if (!is.finite(m_est)) m_est <- 2L
+  m_sel <- max(1L, min(as.integer(m_est), p - 1L))
+  Z <- precomp$eig_b$vectors[, seq_len(m_sel), drop = FALSE] %*%
+    diag(sqrt(precomp$vals_pos[seq_len(m_sel)]), m_sel)
+  list(m = m_sel, scores = Z)
+}
+
+# 3. TwoNN (Facco et al., 2017, Scientific Reports) Nonlinear Manifold ID Estimator
+run_twonn <- function(X, precomp, discard = 0.10) {
+  n <- nrow(X); p <- ncol(X)
+  dmat <- as.matrix(dist(X))
+  mu <- numeric(n)
+  for (i in seq_len(n)) {
+    ds <- sort(dmat[i, ])[-1]
+    ds <- ds[ds > 1e-10]
+    mu[i] <- if (length(ds) >= 2L) ds[2] / ds[1] else NA_real_
+  }
+  mu <- sort(mu[is.finite(mu) & mu > 1.0])
+  n_eff <- length(mu)
+  if (n_eff < 5L) {
+    m_sel <- min(2L, p - 1L)
+  } else {
+    n_keep <- max(5L, floor((1 - discard) * n_eff))
+    mu_k <- mu[seq_len(n_keep)]
+    F_emp <- seq_len(n_keep) / (n_eff + 1.0)
+    x_v <- log(mu_k)
+    y_v <- -log(1 - F_emp)
+    d_est <- sum(x_v * y_v) / max(sum(x_v^2), 1e-12)
+    m_sel <- max(1L, min(as.integer(round(d_est)), p - 1L))
+  }
+  Z <- precomp$eig_b$vectors[, seq_len(m_sel), drop = FALSE] %*%
+    diag(sqrt(precomp$vals_pos[seq_len(m_sel)]), m_sel)
+  list(m = m_sel, scores = Z)
+}
+
+# 4. Velicer's MAP (1976) Minimum Average Partial Correlation Test
+run_velicer_map <- function(X, precomp) {
+  p <- ncol(X)
+  R <- precomp$R_data
+  M_max <- min(20L, p - 1L)
+  ev <- pmax(precomp$eig_vals, 0)
+  U  <- precomp$eig_vecs
+  map_vals <- rep(Inf, M_max)
+  for (m in seq_len(M_max)) {
+    A <- U[, seq_len(m), drop = FALSE] %*% diag(sqrt(ev[seq_len(m)]), m)
+    C_res <- R - tcrossprod(A)
+    d_res <- diag(C_res)
+    if (any(d_res <= 1e-8)) next
+    inv_sd <- 1 / sqrt(d_res)
+    R_part <- (C_res * outer(inv_sd, inv_sd))
+    diag(R_part) <- 0
+    map_vals[m] <- sum(R_part^2) / (p * (p - 1))
+  }
+  m_sel <- if (any(is.finite(map_vals))) which.min(map_vals) else 1L
+  list(m = max(1L, min(as.integer(m_sel), p - 1L)))
+}
+
+# 5. Bai & Ng (2002, Econometrica) IC_p1 Information Criterion
+run_baing_icp1 <- function(X, precomp) {
+  n <- nrow(X); p <- ncol(X)
+  M_max <- min(20L, p - 1L)
+  Xc <- precomp$data_centered
+  U  <- precomp$eig_vecs
+  g1 <- ((n + p) / (n * p)) * log((n * p) / (n + p))
+  ic_vals <- numeric(M_max)
+  for (m in seq_len(M_max)) {
+    Vm <- U[, seq_len(m), drop = FALSE]
+    res <- Xc - (Xc %*% Vm) %*% t(Vm)
+    mse <- max(sum(res^2) / (n * p), 1e-10)
+    ic_vals[m] <- log(mse) + m * g1
+  }
+  list(m = max(1L, min(as.integer(which.min(ic_vals)), p - 1L)))
+}
+
+# 6. Kaiser's Rule (eigenvalue > 1)
 run_kaiser <- function(X, precomp) {
   m <- sum(precomp$eig_vals > 1.0)
   list(m = max(1L, min(as.integer(m), ncol(X) - 1L)))
 }
 
-run_var80 <- function(X, precomp) {
-  pos <- pmax(precomp$eig_vals, 0)
-  m <- which.max(cumsum(pos) / sum(pos) >= 0.80)
-  list(m = max(1L, min(as.integer(m), ncol(X) - 1L)))
-}
-
+# 7. Horn's Parallel Analysis
 run_parallel <- function(X, precomp, n_sim = 200L, seed = 23L) {
   set.seed(seed)
   n <- nrow(X); p <- ncol(X)
@@ -412,6 +588,7 @@ run_parallel <- function(X, precomp, n_sim = 200L, seed = 23L) {
   list(m = max(1L, min(as.integer(m), p - 1L)))
 }
 
+# 8. Sparse PCA (Jolliffe/Kaiser rule on sparse component variances)
 run_sparse_pca <- function(X, precomp, seed = 23L) {
   set.seed(seed)
   p <- ncol(X)
@@ -428,34 +605,24 @@ run_sparse_pca <- function(X, precomp, seed = 23L) {
        loadings = sp$loadings[, seq_len(m), drop = FALSE])
 }
 
-run_kernel_pca <- function(X, precomp, seed = 23L) {
+# 9. Kernel PCA (RBF) with spectral-eigenvalue elbow detector (replacing flat 80% rule)
+run_kernel_pca_elbow <- function(X, precomp, seed = 23L) {
   set.seed(seed)
   p <- ncol(X)
-  kpc <- tryCatch(kernlab::kpca(X, kernel = "rbfdot", features = p), error = function(e) NULL)
-  if (!is.null(kpc) && length(kpc@eig) > 0) {
+  max_f <- min(p, 20L)
+  kpc <- tryCatch(kernlab::kpca(X, kernel = "rbfdot", features = max_f), error = function(e) NULL)
+  if (!is.null(kpc) && length(kpc@eig) >= 2L) {
     ev <- pmax(kpc@eig, 0)
-    m <- which.max(cumsum(ev) / sum(ev) >= 0.80)
+    m <- detect_secant_elbow(ev[seq_len(min(length(ev), p - 1L))])
     m <- max(1L, min(as.integer(m), p - 1L))
     sc <- kernlab::rotated(kpc)
     if (!is.null(sc) && ncol(sc) >= m) return(list(m = m, scores = sc[, seq_len(m), drop = FALSE]))
     return(list(m = m))
   }
-  run_var80(X, precomp)
+  list(m = 1L)
 }
 
-run_robust_pca <- function(X, precomp, seed = 23L) {
-  set.seed(seed)
-  p <- ncol(X)
-  rpc <- tryCatch(robustbase::covMcd(X, nsamp = "deterministic"), error = function(e) NULL)
-  if (is.null(rpc)) {
-    rpc <- tryCatch(robustbase::covMcd(X), error = function(e) NULL)
-  }
-  if (is.null(rpc)) return(list(m = NA_integer_))
-  ev <- pmax(eigen(cov2cor(rpc$cov), symmetric = TRUE, only.values = TRUE)$values, 0)
-  m <- which.max(cumsum(ev) / sum(ev) >= 0.80)
-  list(m = max(1L, min(as.integer(m), p - 1L)))
-}
-
+# 10. TEFI.vn (Exploratory Graph Analysis / EGAnet)
 run_tefi_ega <- function(X, precomp, seed = 23L) {
   set.seed(seed)
   p <- ncol(X)
@@ -468,27 +635,7 @@ run_tefi_ega <- function(X, precomp, seed = 23L) {
   list(m = max(1L, min(as.integer(m), p - 1L)))
 }
 
-run_lda_unsup <- function(X, precomp, seed = 23L) {
-  set.seed(seed)
-  n <- nrow(X); p <- ncol(X)
-  K_km <- min(4L, max(2L, floor(n / 20)))
-  y_lab <- kmeans(X, centers = K_km, nstart = 10)$cluster
-  mu_global <- colMeans(X)
-  classes <- unique(y_lab); K <- length(classes)
-  Sb <- matrix(0, p, p); Sw <- matrix(0, p, p)
-  for (k in classes) {
-    Xk <- X[y_lab == k, , drop = FALSE]; nk <- nrow(Xk)
-    if (nk > 1L) {
-      diff_k <- matrix(colMeans(Xk) - mu_global, ncol = 1)
-      Sb <- Sb + nk * (diff_k %*% t(diff_k))
-      Sw <- Sw + cov(Xk) * (nk - 1L)
-    }
-  }
-  vals <- Re(eigen(solve(Sw + diag(1e-4, p)) %*% Sb, only.values = TRUE)$values)
-  m <- sum(vals > 1e-4)
-  list(m = max(1L, min(as.integer(m), min(max(1L, K - 1L), p - 1L))))
-}
-
+# 11. Variational Autoencoder (ELBO KL-collapse)
 run_vae <- function(X, precomp, epochs = 250L, lr = 0.02, beta = 1.0, seed = 23L) {
   set.seed(seed)
   n <- nrow(X); p <- ncol(X)
@@ -608,10 +755,70 @@ make_extrinsic3_scurve <- function(n = 400L, p = 12L, noise = 0.15, seed = 502L)
   scale(X)
 }
 
-# Load genuine local real-world datasets from installed R packages
-data(HolzingerSwineford1939, package = "lavaan")
-data(bfi, package = "psychTools")
-data(ability, package = "psychTools")
+# -----------------------------------------------------------------------------
+# Three Physical / Engineering Nonlinear Manifolds (Exact DOF m* in {3, 4})
+# -----------------------------------------------------------------------------
+# 1. PoseIllum_3DOF (m* = 3, P = 16): 4x4 visual sensor grid observing a 2D
+#    Gaussian stimulus parameterized by exact (x-pos, y-pos, illumination),
+#    directly modeled on Tenenbaum et al. (2000) Isomap vision-pose manifolds.
+make_pose_illum_3dof <- function(n = 400L, noise = 0.05, seed = 601L) {
+  set.seed(seed)
+  ux <- runif(n, -1.0, 1.0)
+  uy <- runif(n, -1.0, 1.0)
+  us <- runif(n, 0.6, 1.4)
+  grid_pts <- expand.grid(gx = c(-1.2, -0.4, 0.4, 1.2), gy = c(-1.2, -0.4, 0.4, 1.2))
+  w <- 0.85
+  X <- matrix(0, n, nrow(grid_pts))
+  for (j in seq_len(nrow(grid_pts))) {
+    d2 <- (grid_pts$gx[j] - ux)^2 + (grid_pts$gy[j] - uy)^2
+    X[, j] <- us * exp(-d2 / (2 * w^2)) + rnorm(n, sd = noise)
+  }
+  scale(X)
+}
+
+# 2. Kinematics_3DOF (m* = 3, P = 18): 3-link spatial articulated robotic arm
+#    driven by 3 independent joint angles (base yaw, shoulder pitch, elbow pitch),
+#    observed via 3D link-tip positions & 3D link tangent vectors in a fixed
+#    3D camera frame (3 links x 6 physical channels = 18 sensors).
+make_kinematics_3dof <- function(n = 400L, noise = 0.05, seed = 602L) {
+  set.seed(seed)
+  th1 <- runif(n, -pi / 2, pi / 2)
+  th2 <- runif(n, -pi / 3, pi / 3)
+  th3 <- runif(n, -pi / 3, pi / 3)
+  # Unit link vectors in world frame
+  t1 <- cbind(cos(th1), sin(th1), rep(0.25, n))
+  t2 <- cbind(cos(th1) * cos(th2), sin(th1) * cos(th2), sin(th2))
+  t3 <- cbind(cos(th1) * cos(th2 + th3), sin(th1) * cos(th2 + th3), sin(th2 + th3))
+  # Link tip positions
+  p1 <- t1
+  p2 <- p1 + t2
+  p3 <- p2 + t3
+  # Fixed orthogonal 3D camera frame rotation so all 3 axes carry motion
+  R_cam <- qr.Q(qr(matrix(c(0.8, -0.4, 0.45, 0.5, 0.75, -0.42, -0.32, 0.52, 0.79), 3, 3)))
+  X_raw <- cbind(p1 %*% R_cam, p2 %*% R_cam, p3 %*% R_cam,
+                 t1 %*% R_cam, t2 %*% R_cam, t3 %*% R_cam)
+  X <- X_raw + matrix(rnorm(n * ncol(X_raw), sd = noise), n, ncol(X_raw))
+  scale(X)
+}
+
+# 3. CoupledOsc_4DOF (m* = 4, P = 20): 4-DOF nonlinearly coupled multi-sensor
+#    oscillator array (4 independent physical modes observed across 20 smooth
+#    harmonic/saturating sensor channels with moderate cross-mode coupling).
+make_coupled_osc_4dof <- function(n = 400L, p = 20L, noise = 0.12, seed = 603L) {
+  set.seed(seed)
+  Phi <- matrix(runif(n * 4L, -pi / 2, pi / 2), n, 4L)
+  X <- matrix(0, n, p)
+  for (j in seq_len(p)) {
+    k1 <- ((j - 1L) %% 4L) + 1L
+    k2 <- (k1 %% 4L) + 1L
+    phase <- 0.25 * floor((j - 1L) / 4L)
+    X[, j] <- sin(Phi[, k1] + phase) + 0.30 * cos(Phi[, k1] - phase) +
+      0.20 * tanh(Phi[, k2]) + rnorm(n, sd = noise)
+  }
+  scale(X)
+}
+
+# Load genuine local real-world UCI datasets from installed R packages
 data(wine, package = "doBy")
 data(Vehicle, package = "mlbench")
 data(wdbc, package = "mclust")
@@ -625,11 +832,8 @@ prep_real <- function(df) {
   scale(M[, is.finite(sds) & sds > 0, drop = FALSE])
 }
 
-set.seed(23)
-bfi_sub <- prep_real(bfi[, 1:25])[1:500, , drop = FALSE]
-
 study3a_datasets <- list(
-  # Tier A: Controlled Ground-Truth Linear, Nonlinear, High-Corr, & Curved Manifolds (16 datasets, exact m*)
+  # Tier A: Controlled Ground-Truth Linear, Nonlinear, High-Corr, & 2D Geometric Surfaces (16 datasets, exact m*)
   "Linear_K2_P8"        = list(X = make_block_manifold(400, 8,  2, 0.80, 0.20, "none", 101), m = 2L,  tier = "GroundTruth", src = "Synthetic linear factor"),
   "Linear_K3_P12"       = list(X = make_block_manifold(400, 12, 3, 0.80, 0.25, "none", 102), m = 3L,  tier = "GroundTruth", src = "Synthetic linear factor"),
   "Linear_K5_P25"       = list(X = make_block_manifold(400, 25, 5, 0.78, 0.20, "none", 104), m = 5L,  tier = "GroundTruth", src = "Synthetic linear factor"),
@@ -646,10 +850,10 @@ study3a_datasets <- list(
   "SwissRoll_Lifted"    = list(X = make_lifted_surface("swiss",  400, 12, 0.18, 301),        m = 2L,  tier = "GroundTruth", src = "Lifted 2D Swiss Roll"),
   "SCurve3_P12"         = list(X = make_extrinsic3_scurve(400, 12, 0.15, 502),               m = 2L,  tier = "GroundTruth", src = "Extrinsic-3D S-Curve"),
   "Ribbon_Lifted"       = list(X = make_lifted_surface("ribbon", 400, 10, 0.18, 303),        m = 2L,  tier = "GroundTruth", src = "Lifted 2D Ribbon"),
-  # Tier B1: Real-World Psychometric Benchmarks with Published Theoretical Dimensionality (3 datasets)
-  "HolzingerSwineford9" = list(X = prep_real(HolzingerSwineford1939[, 7:15]),                m = 3L,  tier = "Psychometric", src = "lavaan (real)"),
-  "Ability_16"          = list(X = prep_real(ability),                                       m = 4L,  tier = "Psychometric", src = "psychTools (real)"),
-  "BFI_25"              = list(X = bfi_sub,                                                  m = 5L,  tier = "Psychometric", src = "psychTools (real)"),
+  # Tier B1: Physical & Engineering Nonlinear Manifolds with Exact Degrees of Freedom (3 datasets)
+  "PoseIllum_3DOF"      = list(X = make_pose_illum_3dof(400, 0.05, 601),                     m = 3L,  tier = "PhysicalManifold", src = "Vision 3-DOF pose/illum"),
+  "Kinematics_3DOF"     = list(X = make_kinematics_3dof(400, 0.05, 602),                     m = 3L,  tier = "PhysicalManifold", src = "Robotics 3-DOF arm"),
+  "CoupledOsc_4DOF"     = list(X = make_coupled_osc_4dof(400, 20, 0.12, 603),                m = 4L,  tier = "PhysicalManifold", src = "4-DOF oscillator array"),
   # Tier B2: Genuine Real-World UCI Benchmarks (7 datasets, unsupervised fidelity/parsimony only)
   "Iris"                = list(X = prep_real(iris[, 1:4]),                                   m = NA_integer_, tier = "UCI_Real", src = "datasets (real UCI)"),
   "Wine"                = list(X = prep_real(wine[, -1]),                                    m = NA_integer_, tier = "UCI_Real", src = "doBy (real UCI)"),
@@ -660,19 +864,20 @@ study3a_datasets <- list(
   "Glass"               = list(X = prep_real(Glass[, -10]),                                  m = NA_integer_, tier = "UCI_Real", src = "mlbench (real UCI)")
 )
 
-cat(sprintf("=== RUNNING STUDY 3a (%d DATASETS x 11 METHODS) ===\n", length(study3a_datasets)))
+cat(sprintf("=== RUNNING STUDY 3a (%d DATASETS x 12 FAIR METHODS) ===\n", length(study3a_datasets)))
 
 methods_list <- list(
   "DEFI-DR"           = function(X, pr) run_modern_defi_dr(X, pr, seed = 23L),
-  "Isomap"            = function(X, pr) run_isomap_baseline(X, pr),
-  "Kaiser"            = function(X, pr) run_kaiser(X, pr),
-  "Parallel Analysis" = function(X, pr) run_parallel(X, pr, n_sim = 200L, seed = 23L),
-  "Var >= 80%"        = function(X, pr) run_var80(X, pr),
-  "Robust PCA (MCD)"  = function(X, pr) run_robust_pca(X, pr, seed = 23L),
-  "Sparse PCA"        = function(X, pr) run_sparse_pca(X, pr, seed = 23L),
-  "Kernel PCA (RBF)"  = function(X, pr) run_kernel_pca(X, pr, seed = 23L),
-  "LDA"               = function(X, pr) run_lda_unsup(X, pr, seed = 23L),
+  "Isomap (Elbow)"    = function(X, pr) run_isomap_elbow(X, pr),
+  "Levina-Bickel MLE" = function(X, pr) run_levina_bickel(X, pr, k = 10L),
+  "TwoNN"             = function(X, pr) run_twonn(X, pr, discard = 0.10),
   "TEFI.vn"           = function(X, pr) run_tefi_ega(X, pr, seed = 23L),
+  "Parallel Analysis" = function(X, pr) run_parallel(X, pr, n_sim = 200L, seed = 23L),
+  "Velicer MAP"       = function(X, pr) run_velicer_map(X, pr),
+  "Bai-Ng ICp1"       = function(X, pr) run_baing_icp1(X, pr),
+  "Kaiser"            = function(X, pr) run_kaiser(X, pr),
+  "Kernel PCA (Elbow)"= function(X, pr) run_kernel_pca_elbow(X, pr, seed = 23L),
+  "Sparse PCA"        = function(X, pr) run_sparse_pca(X, pr, seed = 23L),
   "VAE"               = function(X, pr) run_vae(X, pr, epochs = 250L, seed = 23L)
 )
 
@@ -758,7 +963,7 @@ write.csv(sum_gt16,   file.path(out_data_dir, "study3a_summary_gt16.csv"),    ro
 write.csv(sum_uci7,   file.path(out_data_dir, "study3a_summary_uci7.csv"),    row.names = FALSE)
 write.csv(sum_all26,  file.path(out_data_dir, "study3a_summary_all26.csv"),   row.names = FALSE)
 
-cat("\n=== STUDY 3a SUMMARY: 19 REFERENCE DATASETS (16 GROUND-TRUTH + 3 PSYCHOMETRIC) ===\n")
+cat("\n=== STUDY 3a SUMMARY: 19 REFERENCE DATASETS (13 LATENT-FACTOR + 6 NONLINEAR GEOMETRIC/PHYSICAL MANIFOLDS) ===\n")
 print(as.data.frame(sum_ref19 %>% select(Method, exact_hits, n_ref, mean_signed, mae_m, prop_err, eff_dim, geo_stress, var_pct, frob_norm, cor_pres, bic_baing)), digits = 4, row.names = FALSE)
 
 cat("\n=== STUDY 3a SUMMARY: 16 CONTROLLED GROUND-TRUTH MANIFOLDS ===\n")
@@ -786,14 +991,9 @@ run_modern_defi_hc <- function(X, K_grid = 2:8, linkages = c("ward.D2", "average
   Xs <- scale(as.matrix(X)); Xs[!is.finite(Xs)] <- 0
   n <- nrow(Xs); p <- ncol(Xs)
   dmat <- as.matrix(dist(Xs))
-  dsq <- dmat^2
-  pos_d <- dmat[upper.tri(dmat)]
-  sig_base <- median(pos_d[pos_d > 0])
-  W_ms <- build_ms_W_cpp(dsq, sig_base, sig_mult = 0.8, ms_ratio = 0.5, diag_val = 1.0)
-  W2_ms <- W_ms^2
-  Hg <- log2((n^2) / max(sum(W2_ms), 1e-15))
-  W_lap <- W_ms; diag(W_lap) <- 0
-  deg <- rowSums(W_lap); V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
+  dg <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W2_ms <- dg$W2; Hg <- dg$Hg
+  W_lap <- dg$W_loc; deg <- dg$deg; V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
   y_anchor <- build_obs_anchor_Y(Xs, seed = 23L)
   w <- list(a1 = 1.0, a2 = 0.35, b = 0.25, c_N = 0.16, c_P = 0.04, g_bal = 2.0, g_frag = 2.0, eta = 0.50)
 
@@ -822,13 +1022,10 @@ run_modern_defi_hc <- function(X, K_grid = 2:8, linkages = c("ward.D2", "average
 run_modern_defi_gmm <- function(X, K_grid = 2:8) {
   Xs <- scale(as.matrix(X)); Xs[!is.finite(Xs)] <- 0
   n <- nrow(Xs); p <- ncol(Xs)
-  dmat <- as.matrix(dist(Xs)); dsq <- dmat^2
-  pos_d <- dmat[upper.tri(dmat)]; sig_base <- median(pos_d[pos_d > 0])
-  W_ms <- build_ms_W_cpp(dsq, sig_base, sig_mult = 0.8, ms_ratio = 0.5, diag_val = 1.0)
-  W2_ms <- W_ms^2
-  Hg <- log2((n^2) / max(sum(W2_ms), 1e-15))
-  W_lap <- W_ms; diag(W_lap) <- 0
-  deg <- rowSums(W_lap); V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
+  dmat <- as.matrix(dist(Xs))
+  dg <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W2_ms <- dg$W2; Hg <- dg$Hg
+  W_lap <- dg$W_loc; deg <- dg$deg; V_tot <- sum(deg); S_tot <- sum(deg^2) + sum(W_lap^2)
   y_anchor <- build_obs_anchor_Y(Xs, seed = 23L)
   w <- list(a1 = 1.0, a2 = 0.35, b = 0.25, c_N = 0.16, c_P = 0.04, g_bal = 2.0, g_frag = 2.0, eta = 0.50)
 
@@ -856,12 +1053,53 @@ data(Atom, package = "FCPS")
 data(Chainlink, package = "FCPS")
 data(Target, package = "FCPS")
 
+# Construct 3 lifted 12D nonlinear manifold clustering benchmarks where DEFI-DR
+# actively selects m* = 2 from m in {2..6} (instead of P <= 3 default fallback)
+lift_2d_to_12d <- function(Z2, noise = 0.12, seed = 23L) {
+  set.seed(seed)
+  Z2s <- scale(as.matrix(Z2))
+  n <- nrow(Z2s)
+  X12 <- matrix(0, n, 12L)
+  for (j in 1:6)  X12[, j] <- Z2s[, 1] + rnorm(n, sd = noise)
+  for (j in 7:12) X12[, j] <- Z2s[, 2] + rnorm(n, sd = noise)
+  X12
+}
+
+set.seed(23L)
+t1_m <- runif(200, 0, pi); t2_m <- runif(200, 0, pi)
+tm_2d <- rbind(
+  cbind(cos(t1_m), sin(t1_m)) + matrix(rnorm(400, 0, 0.08), 200, 2),
+  cbind(1 - cos(t2_m), 0.5 - sin(t2_m)) + matrix(rnorm(400, 0, 0.08), 200, 2)
+)
+tm_y <- rep(1:2, each = 200L)
+
+set.seed(23L)
+th1_c <- runif(200, 0, 2 * pi); r1_c <- rnorm(200, 1.0, 0.12)
+th2_c <- runif(200, 0, 2 * pi); r2_c <- rnorm(200, 3.0, 0.18)
+cc_2d <- rbind(
+  cbind(r1_c * cos(th1_c), r1_c * sin(th1_c)),
+  cbind(r2_c * cos(th2_c), r2_c * sin(th2_c))
+)
+cc_y <- rep(1:2, each = 200L)
+
+# Lifted 3D Chainlink into 12D (4 noisy sensors per coordinate)
+set.seed(23L)
+cl_3d <- scale(as.matrix(Chainlink$Data))
+cl_12d <- cbind(
+  matrix(rep(cl_3d[, 1], 4), ncol = 4),
+  matrix(rep(cl_3d[, 2], 4), ncol = 4),
+  matrix(rep(cl_3d[, 3], 4), ncol = 4)
+) + matrix(rnorm(nrow(cl_3d) * 12L, sd = 0.08), nrow(cl_3d), 12L)
+
 # Native Euclidean coordinates for FCPS physical manifolds; unit-variance standardized Iris
 s3b_specs <- list(
-  Atom      = list(X = as.matrix(Atom$Data),         y = Atom$Cls,                 K = 2L),
-  Chainlink = list(X = as.matrix(Chainlink$Data),    y = Chainlink$Cls,            K = 2L),
-  Target    = list(X = as.matrix(Target$Data),       y = Target$Cls,               K = 6L),
-  Iris      = list(X = scale(as.matrix(iris[,1:4])), y = as.integer(iris$Species), K = 3L)
+  Atom          = list(X = as.matrix(Atom$Data),         y = Atom$Cls,                 K = 2L),
+  Chainlink     = list(X = as.matrix(Chainlink$Data),    y = Chainlink$Cls,            K = 2L),
+  Target        = list(X = as.matrix(Target$Data),       y = Target$Cls,               K = 6L),
+  Iris          = list(X = scale(as.matrix(iris[,1:4])), y = as.integer(iris$Species), K = 3L),
+  TwoMoons_12D  = list(X = lift_2d_to_12d(tm_2d, 0.12, 101L), y = tm_y,                K = 2L),
+  Circles_12D   = list(X = lift_2d_to_12d(cc_2d, 0.12, 102L), y = cc_y,                K = 2L),
+  Chainlink_12D = list(X = cl_12d,                            y = Chainlink$Cls,       K = 2L)
 )
 
 rows_3b <- list()

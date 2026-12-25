@@ -11,6 +11,12 @@
 #         K_hat = 2 on all 8 datasets.
 # =============================================================================
 
+if (file.exists("helpers/Makevars")) {
+  Sys.setenv(R_MAKEVARS_USER = normalizePath("helpers/Makevars"))
+} else if (file.exists("../../cmaes_soft_vs_hard/Makevars")) {
+  Sys.setenv(R_MAKEVARS_USER = normalizePath("../../cmaes_soft_vs_hard/Makevars"))
+}
+
 suppressPackageStartupMessages({
   library(Rcpp)
   library(RcppArmadillo)
@@ -26,6 +32,66 @@ Rcpp::sourceCpp(code = '
 #include <RcppArmadillo.h>
 #include <cmath>
 #include <algorithm>
+
+// Strictly PSD t-step self-tuning Diffusion Gram Kernel K^(t) + 1-step W_loc
+// [[Rcpp::export]]
+Rcpp::List build_diffusion_gram_cpp(const arma::mat& dmat, int k_loc = 10, int t_steps = 16, double alpha_loc = 1.0) {
+    int n = dmat.n_rows;
+    int k_use = std::max(1, std::min(k_loc, n - 1));
+    int t_use = std::max(1, t_steps);
+    double a_sq = std::pow(std::max(alpha_loc, 1e-6), 2);
+    arma::vec sig_i(n);
+    arma::umat mask(n, n, arma::fill::zeros);
+    for (int i = 0; i < n; ++i) {
+        arma::vec col_i = dmat.col(i);
+        arma::uvec ord = arma::sort_index(col_i);
+        int nb_end = std::min(k_use + 1, n);
+        for (int r = 0; r < nb_end; ++r) { int j = ord(r); mask(i, j) = 1; mask(j, i) = 1; }
+        double v = col_i(ord(std::min(k_use, n - 1)));
+        if (!std::isfinite(v) || v <= 1e-8) {
+            double fallback = 1.0; int cnt = 0;
+            for (int r = 0; r < n; ++r) {
+                double dv = col_i(ord(r));
+                if (dv > 1e-8) { cnt++; fallback = dv; if (cnt == k_use) break; }
+            }
+            v = fallback;
+        }
+        sig_i(i) = v;
+    }
+    arma::mat W_knn(n, n, arma::fill::zeros);
+    for (int j = 0; j < n; ++j) {
+        W_knn(j, j) = 1.0;
+        for (int i = j + 1; i < n; ++i) {
+            if (mask(i, j) > 0) {
+                double d = dmat(i, j);
+                double w = std::exp(-(d * d) / (a_sq * sig_i(i) * sig_i(j)));
+                W_knn(i, j) = w; W_knn(j, i) = w;
+            }
+        }
+    }
+    arma::vec row_s = arma::sum(W_knn, 1);
+    arma::mat P_rw = W_knn;
+    for (int i = 0; i < n; ++i) P_rw.row(i) /= std::max(row_s(i), 1e-12);
+    arma::mat Pt = arma::eye<arma::mat>(n, n);
+    arma::mat base = P_rw;
+    int e = t_use;
+    while (e > 0) {
+        if ((e & 1) == 1) Pt = Pt * base;
+        e >>= 1;
+        if (e > 0) base = base * base;
+    }
+    arma::mat G = Pt * Pt.t();
+    arma::vec rn = arma::sqrt(arma::clamp(G.diag(), 1e-15, 1e300));
+    arma::mat K_psd = arma::clamp(G / (rn * rn.t()), 0.0, 1.0);
+    K_psd = 0.5 * (K_psd + K_psd.t());
+    K_psd.diag().ones();
+    arma::mat W2 = K_psd % K_psd;
+    double Hg = std::log2(((double)n * (double)n) / std::max(arma::accu(W2), 1e-15));
+    arma::mat W_loc = W_knn; W_loc.diag().zeros();
+    arma::vec deg = arma::sum(W_loc, 1);
+    return Rcpp::List::create(Rcpp::Named("W2") = W2, Rcpp::Named("W_loc") = W_loc,
+                              Rcpp::Named("deg") = deg, Rcpp::Named("Hg") = Hg);
+}
 
 // [[Rcpp::export]]
 arma::mat build_ms_W_cpp(const arma::mat& dsq, double sig_base,
@@ -232,18 +298,16 @@ configs <- list(
   list(name = "No Anchor (b=0)",            method = "None",     jit = 0.10, b = 0.00)
 )
 
-cat("=== PART A: Stability Anchor Y Sensitivity Across 14 Datasets ===\n")
+cat("=== PART A: Stability Anchor Y Sensitivity Across 14 Datasets (Diffusion-DEFI Unprofiled & Profiled) ===\n")
 anc_rows <- list()
 for (dn in names(core14)) {
   ds <- core14[[dn]]; X <- ds$X; y <- ds$y; N <- nrow(X); P <- ncol(X); kt <- length(unique(y))
-  dmat <- as.matrix(dist(X)); dsq <- dmat * dmat
-  sb <- median(dmat[dmat > 0]); if (!is.finite(sb) || sb <= 0) sb <- 1.0
-  W_lap <- build_ms_W_cpp(dsq, sb, 0.8, 0.5, 0.0); deg <- rowSums(W_lap)
-  W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-  Hg <- log2((as.numeric(N)^2) / sum(W2))
+  dmat <- as.matrix(dist(X))
+  dg <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W_lap <- dg$W_loc; deg <- dg$deg; W2 <- dg$W2; Hg <- dg$Hg
 
-  # Profiled ICL pool
-  prof_cls <- list()
+  # Complete & Profiled ICL pools
+  all_cls <- list(); prof_cls <- list()
   for (kk in 2:8) {
     best_icl <- -Inf; best_c <- NULL
     for (mc in all_models) {
@@ -251,6 +315,7 @@ for (dn in names(core14)) {
       if (is.null(fit) || is.null(fit$classification)) next
       cl <- as.integer(fit$classification)
       if (length(unique(cl)) < 2L || any(table(cl) < 2L)) next
+      all_cls[[paste(kk, mc, sep = "_")]] <- cl
       ic <- tryCatch(as.numeric(mclust::icl(fit)), error = function(e) -Inf)
       if (is.finite(ic) && ic > best_icl) { best_icl <- ic; best_c <- cl }
     }
@@ -260,15 +325,24 @@ for (dn in names(core14)) {
   for (cfg in configs) {
     ya <- make_anchor(X, cfg$method, cfg$jit, seed = 23L)
     ky_val <- if (is.null(ya)) 0L else length(unique(ya))
-    scores <- vapply(names(prof_cls), function(kk) {
+    scores_p <- vapply(names(prof_cls), function(kk) {
       eval_defi_decomp(W2, W_lap, deg, prof_cls[[kk]], ya, Hg, P, b = cfg$b)$total
     }, numeric(1))
-    k_sel <- as.integer(names(prof_cls)[which.min(scores)])
-    ari <- adjustedRandIndex(prof_cls[[as.character(k_sel)]], y)
+    k_sel_p <- as.integer(names(prof_cls)[which.min(scores_p)])
+    ari_p <- adjustedRandIndex(prof_cls[[as.character(k_sel_p)]], y)
+
+    scores_u <- vapply(names(all_cls), function(ky) {
+      eval_defi_decomp(W2, W_lap, deg, all_cls[[ky]], ya, Hg, P, b = cfg$b)$total
+    }, numeric(1))
+    best_u_ky <- names(all_cls)[which.min(scores_u)]
+    k_sel_u <- length(unique(all_cls[[best_u_ky]]))
+    ari_u <- adjustedRandIndex(all_cls[[best_u_ky]], y)
+
     anc_rows[[length(anc_rows)+1]] <- data.frame(
       Dataset = dn, Suite = ds$suite, K_true = kt,
       Anchor_Config = cfg$name, K_Y = ky_val,
-      K_hat = k_sel, Delta_K = k_sel - kt, ARI = ari,
+      K_hat = k_sel_p, Delta_K = k_sel_p - kt, ARI = ari_p,
+      K_hat_Unprof = k_sel_u, Delta_K_Unprof = k_sel_u - kt, ARI_Unprof = ari_u,
       stringsAsFactors = FALSE
     )
   }
@@ -276,33 +350,39 @@ for (dn in names(core14)) {
 anc_df <- do.call(rbind, anc_rows)
 write.csv(anc_df, "data/anchor_sensitivity_audit.csv", row.names = FALSE)
 
-# Summary across all 14 datasets (and agreement with Default Mclust anchor)
+# Summary across all 14 datasets (both Profiled and Unprofiled)
 def_sub <- anc_df[anc_df$Anchor_Config == "Mclust (jit=0.10, Default)", ]
+cat("--- Profiled Diffusion-DEFI ---\n")
 for (cfg in configs) {
   sub <- anc_df[anc_df$Anchor_Config == cfg$name, ]
-  agree_k <- sum(sub$K_hat == def_sub$K_hat)
-  cat(sprintf("%-27s | Syn10=%.4f | UCI4=%.4f | All14=%.4f | ExK=%4.1f%% | MAEK=%.2f | AgreeDefault=%2d/14\n",
-      cfg$name,
-      mean(sub$ARI[sub$Suite == "Syn"]),
-      mean(sub$ARI[sub$Suite == "UCI"]),
-      mean(sub$ARI),
-      100 * mean(sub$Delta_K == 0L),
-      mean(abs(sub$Delta_K)),
-      agree_k))
+  cat(sprintf("%-27s | Syn10=%.4f | UCI4=%.4f | All14=%.4f | ExK=%4.1f%% | MAEK=%.2f | Agree=%2d/14\n",
+      cfg$name, mean(sub$ARI[sub$Suite == "Syn"]), mean(sub$ARI[sub$Suite == "UCI"]),
+      mean(sub$ARI), 100 * mean(sub$Delta_K == 0L), mean(abs(sub$Delta_K)), sum(sub$K_hat == def_sub$K_hat)))
+}
+cat("--- Unprofiled Diffusion-DEFI (100% Likelihood-Free) ---\n")
+for (cfg in configs) {
+  sub <- anc_df[anc_df$Anchor_Config == cfg$name, ]
+  cat(sprintf("%-27s | Syn10=%.4f | UCI4=%.4f | All14=%.4f | ExK=%4.1f%% | MAEK=%.2f | Agree=%2d/14\n",
+      cfg$name, mean(sub$ARI_Unprof[sub$Suite == "Syn"]), mean(sub$ARI_Unprof[sub$Suite == "UCI"]),
+      mean(sub$ARI_Unprof), 100 * mean(sub$Delta_K_Unprof == 0L), mean(abs(sub$Delta_K_Unprof)),
+      sum(sub$K_hat_Unprof == def_sub$K_hat_Unprof)))
 }
 
 # =============================================================================
-# PART B: Diagnose DEFI-HC Collapse to K_hat = 2 on Table G.1 Extended 8 Datasets
+# PART B: Pillar Decomposition on Table G.1 Extended 8 Datasets (Diffusion-Gram)
 # =============================================================================
-cat("\n=== PART B: DEFI-HC Pillar Decomposition on Table G.1 (K = 2 vs 3 vs 4) ===\n")
-data(wine, package="doBy"); data(Glass, package="mlbench"); data(Ionosphere, package="mlbench")
+cat("\n=== PART B: Diffusion-DEFI-HC Pillar Decomposition on Table G.1 (K = 2 vs 3 vs 4) ===\n")
+data(wine, package="doBy"); data(HouseVotes84, package="mlbench"); data(Ionosphere, package="mlbench")
+hv_clean <- na.omit(HouseVotes84)
+hv_X <- scale(as.matrix(sapply(hv_clean[, -1], function(col) as.numeric(as.factor(col)))))
+hv_y <- as.integer(as.factor(hv_clean$Class))
 iono_num <- apply(Ionosphere[, -ncol(Ionosphere)], 2, function(col) as.numeric(as.character(col)))
 iono_X <- scale(iono_num[, apply(iono_num, 2, sd) > 1e-10])
 ext8 <- list(
   Iris         = list(X=scale(as.matrix(iris[,1:4])), y=as.integer(iris$Species)),
   Wine         = list(X=scale(as.matrix(wine[,-1])),  y=as.integer(as.factor(wine$Cult))),
   WingNut      = list(X=as.matrix(WingNut$Data),      y=as.integer(as.factor(WingNut$Cls))),
-  Glass        = list(X=scale(as.matrix(Glass[,-ncol(Glass)])), y=as.integer(as.factor(Glass$Type))),
+  HouseVotes84 = list(X=hv_X,                         y=hv_y),
   Ionosphere   = list(X=iono_X, y=as.integer(as.factor(Ionosphere$Class))),
   BreastCancer = list(X=scale(bc_X), y=bc_y),
   Thyroid      = list(X=scale(as.matrix(thyroid[,-1])), y=as.integer(as.factor(thyroid$Diagnosis))),
@@ -312,11 +392,9 @@ ext8 <- list(
 diag_rows <- list()
 for (dn in names(ext8)) {
   X <- ext8[[dn]]$X; y <- ext8[[dn]]$y; N <- nrow(X); P <- ncol(X); kt <- length(unique(y))
-  dmat <- as.matrix(dist(X)); dsq <- dmat * dmat
-  sb <- median(dmat[dmat > 0])
-  W_lap <- build_ms_W_cpp(dsq, sb, 0.8, 0.5, 0.0); deg <- rowSums(W_lap)
-  W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-  Hg <- log2((as.numeric(N)^2) / sum(W2))
+  dmat <- as.matrix(dist(X))
+  dg <- build_diffusion_gram_cpp(dmat, k_loc = 10L, t_steps = 16L, alpha_loc = 1.0)
+  W_lap <- dg$W_loc; deg <- dg$deg; W2 <- dg$W2; Hg <- dg$Hg
   ya <- make_anchor(X, "Mclust", 0.10, seed = 23L)
   hc <- hclust(as.dist(dmat), method = "ward.D2")
   for (kk in 2:4) {
@@ -334,7 +412,7 @@ for (dn in names(ext8)) {
 }
 diag_df <- do.call(rbind, diag_rows)
 write.csv(diag_df, "data/defi_hc_collapse_diagnosis.csv", row.names = FALSE)
-for (dn in c("Wine", "Thyroid", "Iris", "Glass")) {
+for (dn in c("Wine", "Thyroid", "Iris", "HouseVotes84")) {
   sub <- diag_df[diag_df$Dataset == dn, ]
   cat(sprintf("\n-- %s (P=%d, K*=%d) --\n", dn, sub$P[1], sub$K_true[1]))
   print(sub[, c("K","ARI","J_total","J_spec","J_cod","J_rel","J_dim","J_bal","J_grp")], digits = 4, row.names = FALSE)

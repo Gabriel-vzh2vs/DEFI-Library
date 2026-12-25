@@ -5,57 +5,57 @@
 "WellSep_Mock","Synthetic/FCPS",3,"(d) Full DEFI minus Relevance (-I)",3,0,1,50,3,0,1,50
 "WellSep_Mock","Synthetic/FCPS",3,"(e) Full DEFI minus Bal/Frag",3,0,1,50,3,0,1,50
 "WellSep_Mock","Synthetic/FCPS",3,"(f) Full DEFI (All Terms)",3,0,1,50,3,0,1,50
-"TwoDiamonds","Synthetic/FCPS",2,"(a) Spectral Only (Delta H)",8,6,0.25158882235942,81,8,6,0.251350578977918,81
-"TwoDiamonds","Synthetic/FCPS",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.251751830907084,80,8,6,0.251350578977918,81
+"TwoDiamonds","Synthetic/FCPS",2,"(a) Spectral Only (Delta H)",8,6,0.255213452851563,73,8,6,0.251350578977918,81
+"TwoDiamonds","Synthetic/FCPS",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.255213452851563,73,8,6,0.251350578977918,81
 "TwoDiamonds","Synthetic/FCPS",2,"(c) Regularizers Only (No Ent/MI)",2,0,1,400,2,0,1,400
 "TwoDiamonds","Synthetic/FCPS",2,"(d) Full DEFI minus Relevance (-I)",2,0,1,400,2,0,1,400
 "TwoDiamonds","Synthetic/FCPS",2,"(e) Full DEFI minus Bal/Frag",2,0,1,400,2,0,1,400
 "TwoDiamonds","Synthetic/FCPS",2,"(f) Full DEFI (All Terms)",2,0,1,400,2,0,1,400
 "Target","Synthetic/FCPS",6,"(a) Spectral Only (Delta H)",8,2,0.371358249031464,12,8,2,0.499349519740428,12
-"Target","Synthetic/FCPS",6,"(b) Double-Entropy Only (dH + H_N)",7,1,0.621646334255018,51,6,0,0.637530692357677,49
-"Target","Synthetic/FCPS",6,"(c) Regularizers Only (No Ent/MI)",2,-4,0.157318615581675,138,2,-4,0.970208678389979,375
-"Target","Synthetic/FCPS",6,"(d) Full DEFI minus Relevance (-I)",2,-4,0.157318615581675,138,2,-4,0.970208678389979,375
-"Target","Synthetic/FCPS",6,"(e) Full DEFI minus Bal/Frag",2,-4,0.157318615581675,138,5,-1,0.658750377790882,74
-"Target","Synthetic/FCPS",6,"(f) Full DEFI (All Terms)",2,-4,0.157318615581675,138,5,-1,0.658750377790882,74
+"Target","Synthetic/FCPS",6,"(b) Double-Entropy Only (dH + H_N)",8,2,0.371358249031464,12,8,2,0.499349519740428,12
+"Target","Synthetic/FCPS",6,"(c) Regularizers Only (No Ent/MI)",2,-4,0.970208678389979,375,2,-4,0.970208678389979,375
+"Target","Synthetic/FCPS",6,"(d) Full DEFI minus Relevance (-I)",2,-4,0.970208678389979,375,2,-4,0.970208678389979,375
+"Target","Synthetic/FCPS",6,"(e) Full DEFI minus Bal/Frag",2,-4,0.970208678389979,375,2,-4,0.970208678389979,375
+"Target","Synthetic/FCPS",6,"(f) Full DEFI (All Terms)",2,-4,0.970208678389979,375,2,-4,0.970208678389979,375
 "Overlap_Mock","Synthetic/FCPS",3,"(a) Spectral Only (Delta H)",8,5,0.52653264057587,15,8,5,0.608677199326377,6
-"Overlap_Mock","Synthetic/FCPS",3,"(b) Double-Entropy Only (dH + H_N)",5,2,0.814773493461298,6,5,2,0.814773493461298,6
+"Overlap_Mock","Synthetic/FCPS",3,"(b) Double-Entropy Only (dH + H_N)",6,3,0.628164939450666,9,8,5,0.608677199326377,6
 "Overlap_Mock","Synthetic/FCPS",3,"(c) Regularizers Only (No Ent/MI)",2,-1,0.555384648952137,103,2,-1,0.498528991610776,94
-"Overlap_Mock","Synthetic/FCPS",3,"(d) Full DEFI minus Relevance (-I)",2,-1,0.555384648952137,103,3,0,0.913087729934444,96
-"Overlap_Mock","Synthetic/FCPS",3,"(e) Full DEFI minus Bal/Frag",3,0,0.922339714784789,97,3,0,0.913087729934444,96
-"Overlap_Mock","Synthetic/FCPS",3,"(f) Full DEFI (All Terms)",3,0,0.922339714784789,97,3,0,0.913087729934444,96
+"Overlap_Mock","Synthetic/FCPS",3,"(d) Full DEFI minus Relevance (-I)",3,0,0.931996274137426,99,3,0,0.913087729934444,96
+"Overlap_Mock","Synthetic/FCPS",3,"(e) Full DEFI minus Bal/Frag",3,0,0.941408080808081,100,3,0,0.913087729934444,96
+"Overlap_Mock","Synthetic/FCPS",3,"(f) Full DEFI (All Terms)",3,0,0.941408080808081,100,3,0,0.913087729934444,96
 "Chainlink","Synthetic/FCPS",2,"(a) Spectral Only (Delta H)",8,6,0.253215197259773,107,8,6,0.253215197259773,107
 "Chainlink","Synthetic/FCPS",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.253215197259773,107,8,6,0.253215197259773,107
-"Chainlink","Synthetic/FCPS",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.100224364870375,483,2,0,0.910025936232361,499
-"Chainlink","Synthetic/FCPS",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.100224364870375,483,2,0,0.910025936232361,499
-"Chainlink","Synthetic/FCPS",2,"(e) Full DEFI minus Bal/Frag",2,0,0.100224364870375,483,2,0,0.910025936232361,499
-"Chainlink","Synthetic/FCPS",2,"(f) Full DEFI (All Terms)",2,0,0.100224364870375,483,2,0,0.910025936232361,499
-"Atom","Synthetic/FCPS",2,"(a) Spectral Only (Delta H)",8,6,0.576946923164978,37,8,6,0.576232774017944,34
-"Atom","Synthetic/FCPS",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.576946923164978,37,8,6,0.576232774017944,34
+"Chainlink","Synthetic/FCPS",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.1276506883584,179,2,0,0.910025936232361,499
+"Chainlink","Synthetic/FCPS",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.913849763527054,500,2,0,0.910025936232361,499
+"Chainlink","Synthetic/FCPS",2,"(e) Full DEFI minus Bal/Frag",2,0,0.913849763527054,500,2,0,0.910025936232361,499
+"Chainlink","Synthetic/FCPS",2,"(f) Full DEFI (All Terms)",2,0,0.913849763527054,500,2,0,0.910025936232361,499
+"Atom","Synthetic/FCPS",2,"(a) Spectral Only (Delta H)",8,6,0.576013517444869,35,8,6,0.576232774017944,34
+"Atom","Synthetic/FCPS",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.576013517444869,35,8,6,0.576232774017944,34
 "Atom","Synthetic/FCPS",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.990012500312892,398,2,0,0.980075065153501,396
-"Atom","Synthetic/FCPS",2,"(d) Full DEFI minus Relevance (-I)",3,1,0.17019202689034,95,2,0,0.980075065153501,396
-"Atom","Synthetic/FCPS",2,"(e) Full DEFI minus Bal/Frag",3,1,0.338711589091614,127,2,0,0.980075065153501,396
-"Atom","Synthetic/FCPS",2,"(f) Full DEFI (All Terms)",3,1,0.338711589091614,127,2,0,0.980075065153501,396
+"Atom","Synthetic/FCPS",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.990012500312892,398,2,0,0.980075065153501,396
+"Atom","Synthetic/FCPS",2,"(e) Full DEFI minus Bal/Frag",2,0,0.990012500312892,398,2,0,0.980075065153501,396
+"Atom","Synthetic/FCPS",2,"(f) Full DEFI (All Terms)",2,0,0.990012500312892,398,2,0,0.980075065153501,396
 "Iris","Real-World UCI",3,"(a) Spectral Only (Delta H)",8,5,0.328240598179248,7,8,5,0.461975207998657,4
-"Iris","Real-World UCI",3,"(b) Double-Entropy Only (dH + H_N)",7,4,0.363669633756469,7,8,5,0.461975207998657,4
-"Iris","Real-World UCI",3,"(c) Regularizers Only (No Ent/MI)",2,-1,0.568115942028986,50,2,-1,0.568115942028986,50
+"Iris","Real-World UCI",3,"(b) Double-Entropy Only (dH + H_N)",5,2,0.439022443359453,16,4,1,0.824201832658627,16
+"Iris","Real-World UCI",3,"(c) Regularizers Only (No Ent/MI)",2,-1,0.543751538837662,49,2,-1,0.568115942028986,50
 "Iris","Real-World UCI",3,"(d) Full DEFI minus Relevance (-I)",2,-1,0.568115942028986,50,2,-1,0.568115942028986,50
 "Iris","Real-World UCI",3,"(e) Full DEFI minus Bal/Frag",2,-1,0.568115942028986,50,2,-1,0.568115942028986,50
 "Iris","Real-World UCI",3,"(f) Full DEFI (All Terms)",2,-1,0.568115942028986,50,2,-1,0.568115942028986,50
-"BreastCancer","Real-World UCI",2,"(a) Spectral Only (Delta H)",6,4,0.489207992812345,30,8,6,0.230453561785711,22
-"BreastCancer","Real-World UCI",2,"(b) Double-Entropy Only (dH + H_N)",4,2,0.763371225325608,30,4,2,0.389048916773369,75
-"BreastCancer","Real-World UCI",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.813868811200952,224,2,0,0.533114704287915,331
-"BreastCancer","Real-World UCI",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.813868811200952,224,2,0,0.533114704287915,331
-"BreastCancer","Real-World UCI",2,"(e) Full DEFI minus Bal/Frag",2,0,0.835482627856733,226,2,0,0.533114704287915,331
-"BreastCancer","Real-World UCI",2,"(f) Full DEFI (All Terms)",2,0,0.835482627856733,226,2,0,0.533114704287915,331
-"Thyroid","Real-World UCI",3,"(a) Spectral Only (Delta H)",8,5,0.413711544487151,3,8,5,0.328781662857723,4
-"Thyroid","Real-World UCI",3,"(b) Double-Entropy Only (dH + H_N)",8,5,0.413711544487151,3,7,4,0.347169553702598,3
-"Thyroid","Real-World UCI",3,"(c) Regularizers Only (No Ent/MI)",2,-1,0.293905806047646,20,2,-1,0.573042331294458,43
-"Thyroid","Real-World UCI",3,"(d) Full DEFI minus Relevance (-I)",2,-1,0.293905806047646,20,2,-1,0.573042331294458,43
-"Thyroid","Real-World UCI",3,"(e) Full DEFI minus Bal/Frag",2,-1,0.218546449083738,14,2,-1,0.573042331294458,43
-"Thyroid","Real-World UCI",3,"(f) Full DEFI (All Terms)",2,-1,0.412994363315461,24,2,-1,0.573042331294458,43
-"Banknote","Real-World UCI",2,"(a) Spectral Only (Delta H)",8,6,0.284979931240614,9,8,6,0.376134462636827,2
+"BreastCancer","Real-World UCI",2,"(a) Spectral Only (Delta H)",8,6,0.230453561785711,22,8,6,0.230453561785711,22
+"BreastCancer","Real-World UCI",2,"(b) Double-Entropy Only (dH + H_N)",8,6,0.230453561785711,22,8,6,0.230453561785711,22
+"BreastCancer","Real-World UCI",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.799293754261926,273,2,0,0.533114704287915,331
+"BreastCancer","Real-World UCI",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.799293754261926,273,2,0,0.533114704287915,331
+"BreastCancer","Real-World UCI",2,"(e) Full DEFI minus Bal/Frag",2,0,0.799293754261926,273,2,0,0.533114704287915,331
+"BreastCancer","Real-World UCI",2,"(f) Full DEFI (All Terms)",2,0,0.799293754261926,273,2,0,0.533114704287915,331
+"Thyroid","Real-World UCI",3,"(a) Spectral Only (Delta H)",8,5,0.212706762152228,10,7,4,0.347169553702598,3
+"Thyroid","Real-World UCI",3,"(b) Double-Entropy Only (dH + H_N)",6,3,0.264672488195398,14,4,1,0.462936454870814,27
+"Thyroid","Real-World UCI",3,"(c) Regularizers Only (No Ent/MI)",2,-1,0.412994363315461,24,2,-1,0.573042331294458,43
+"Thyroid","Real-World UCI",3,"(d) Full DEFI minus Relevance (-I)",3,0,0.875245647560548,24,3,0,0.892458894800569,28
+"Thyroid","Real-World UCI",3,"(e) Full DEFI minus Bal/Frag",3,0,0.875245647560548,24,3,0,0.892458894800569,28
+"Thyroid","Real-World UCI",3,"(f) Full DEFI (All Terms)",3,0,0.875245647560548,24,3,0,0.892458894800569,28
+"Banknote","Real-World UCI",2,"(a) Spectral Only (Delta H)",7,5,0.298058541747333,14,6,4,0.467619396307476,4
 "Banknote","Real-World UCI",2,"(b) Double-Entropy Only (dH + H_N)",3,1,0.789038791205514,26,2,0,0.979999505050755,99
-"Banknote","Real-World UCI",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.845629232186434,92,2,0,0.979999505050755,99
+"Banknote","Real-World UCI",2,"(c) Regularizers Only (No Ent/MI)",2,0,0.960200080403878,98,2,0,0.979999505050755,99
 "Banknote","Real-World UCI",2,"(d) Full DEFI minus Relevance (-I)",2,0,0.960200080403878,98,2,0,0.979999505050755,99
-"Banknote","Real-World UCI",2,"(e) Full DEFI minus Bal/Frag",2,0,0.979999505050755,99,2,0,0.979999505050755,99
-"Banknote","Real-World UCI",2,"(f) Full DEFI (All Terms)",2,0,0.979999505050755,99,2,0,0.979999505050755,99
+"Banknote","Real-World UCI",2,"(e) Full DEFI minus Bal/Frag",2,0,0.960200080403878,98,2,0,0.979999505050755,99
+"Banknote","Real-World UCI",2,"(f) Full DEFI (All Terms)",2,0,0.960200080403878,98,2,0,0.979999505050755,99

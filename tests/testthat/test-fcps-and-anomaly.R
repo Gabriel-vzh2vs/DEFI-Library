@@ -91,3 +91,38 @@ test_that("AD-Soft-DEFI-2-ICL recovers participation ratio and off-subspace OOD 
     expect_s3_class(ad, "defi_anomaly")
     expect_gt(defi_roc_auc(ad$score_unified, y_anom), 0.98)
 })
+
+test_that("build_diffusion_gram and unprofiled Diffusion-DEFI solve concentric shells without ICL profiling", {
+    set.seed(23L)
+    u1 <- matrix(rnorm(600L), 200L, 3L)
+    u1 <- u1 / sqrt(rowSums(u1^2)) * rnorm(200L, 1.0, 0.08)
+    u2 <- matrix(rnorm(600L), 200L, 3L)
+    u2 <- u2 / sqrt(rowSums(u2^2)) * rnorm(200L, 4.0, 0.12)
+    X_sph <- rbind(u1, u2)
+    y_sph <- rep(1:2, each = 200L)
+
+    dg <- build_diffusion_gram(X_sph, k_loc = 10L, t_steps = 16L)
+    # Strict PSD, exact unit diagonal, bounded [0, 1], exact zero cross-component leakage
+    expect_equal(diag(dg$K), rep(1.0, 400L))
+    expect_gte(min(dg$K), 0.0)
+    expect_lte(max(dg$K), 1.0)
+    expect_gte(min(eigen(dg$K, symmetric = TRUE, only.values = TRUE)$values), -1e-10)
+    expect_equal(max(dg$K[1:200, 201:400]), 0.0)
+
+    # Strictly unprofiled Hard-DEFI selects concentric shell over hyperplane EII
+    cache_all <- build_defi_cluster_cache(X_sph, max_k = 4L, stabilized = FALSE,
+                                          adaptive = FALSE, seed = 23L)
+    res_hard <- select_hard_defi_diffusion(X_sph, cache = cache_all,
+                                           profile_cov = FALSE, seed = 23L)
+    expect_equal(res_hard$K, 2L)
+    expect_gt(defi_ari(res_hard$classification, y_sph), 0.98)
+
+    # Unprofiled Soft-DEFI with affinity = "diffusion" also ranks concentric K=2
+    # strictly ahead of isotropic hyperplane cuts (EII/EEE)
+    res_soft <- select_scale_soft_defi2(cache_all, mode = "povm",
+                                        profile_cov = FALSE, affinity = "diffusion",
+                                        k_loc = 10L, t_steps = 16L)
+    k2_scores <- res_soft$scores[grepl("^2_", names(res_soft$scores))]
+    best_k2_key <- names(k2_scores)[which.min(k2_scores)]
+    expect_gt(defi_ari(cache_all$hard_cache[[best_k2_key]], y_sph), 0.98)
+})

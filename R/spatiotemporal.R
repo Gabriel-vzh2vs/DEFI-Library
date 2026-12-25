@@ -51,7 +51,7 @@ defi_neff_renyi2 <- function(C_mat) {
 #' @param kernel Dependence kernel: \code{"ou"} (Ornstein-Uhlenbeck),
 #'   \code{"matern32"} (Matern-3/2), or \code{"rbf"}.
 #' @param return_squared Logical; return \eqn{W_{\mathrm{dep}}^{\circ 2}}.
-#' @return Symmetric strictly PSD \eqn{N \times N} matrix.
+#' @return Symmetric positive-semidefinite \eqn{N \times N} matrix.
 #' @export
 build_coupled_dep_W <- function(dist_sq_feat, dist_dep, sigma_base,
                                 sigma_mult = 0.8, ms_ratio = 0.5,

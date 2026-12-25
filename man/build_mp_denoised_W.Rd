@@ -37,6 +37,6 @@ List with \code{W}, \code{W2}, \code{Z_denoised}, \code{n_spikes},
 Estimates bulk noise variance from the exact Marchenko-Pastur median,
 detects BBP spikes above the Tracy-Widom-guarded spectral edge, applies
 Gavish-Donoho optimal Frobenius shrinkage in dual \eqn{N \times N} Gram space
-when \eqn{p > N}, and constructs the strictly PSD multiscale kernel
+when \eqn{p > N}, and constructs the positive-semidefinite multiscale kernel
 \eqn{W_{\mathrm{MP}}} and \eqn{W_{\mathrm{MP}}^{\circ 2}}.
 }

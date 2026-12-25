@@ -15,9 +15,9 @@
 "SwissRoll_Lifted","GroundTruth","Lifted 2D Swiss Roll",400,12,2
 "SCurve3_P12","GroundTruth","Extrinsic-3D S-Curve",400,12,2
 "Ribbon_Lifted","GroundTruth","Lifted 2D Ribbon",400,10,2
-"HolzingerSwineford9","Psychometric","lavaan (real)",301,9,3
-"Ability_16","Psychometric","psychTools (real)",1248,16,4
-"BFI_25","Psychometric","psychTools (real)",500,25,5
+"PoseIllum_3DOF","PhysicalManifold","Vision 3-DOF pose/illum",400,16,3
+"Kinematics_3DOF","PhysicalManifold","Robotics 3-DOF arm",400,18,3
+"CoupledOsc_4DOF","PhysicalManifold","4-DOF oscillator array",400,20,4
 "Iris","UCI_Real","datasets (real UCI)",150,4,NA
 "Wine","UCI_Real","doBy (real UCI)",178,13,NA
 "Vehicle","UCI_Real","mlbench (real UCI)",846,18,NA

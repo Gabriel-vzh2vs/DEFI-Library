@@ -5,6 +5,12 @@
 #           and Frozen-Weight 3D CMA-ES Homotopy Trajectory (Figure 2)
 # =============================================================================
 
+if (file.exists("helpers/Makevars")) {
+  Sys.setenv(R_MAKEVARS_USER = normalizePath("helpers/Makevars"))
+} else if (file.exists("../../cmaes_soft_vs_hard/Makevars")) {
+  Sys.setenv(R_MAKEVARS_USER = normalizePath("../../cmaes_soft_vs_hard/Makevars"))
+}
+
 suppressPackageStartupMessages({
   library(Rcpp)
   library(RcppArmadillo)
@@ -17,11 +23,73 @@ suppressPackageStartupMessages({
   library(patchwork)
 })
 
+source(if (file.exists("scripts/diffusion_gram_helper.R")) "scripts/diffusion_gram_helper.R" else "helpers/diffusion_gram_helper.R")
+
 Rcpp::sourceCpp(code = '
 // [[Rcpp::depends(RcppArmadillo)]]
 #include <RcppArmadillo.h>
 #include <cmath>
 #include <algorithm>
+
+// Strictly PSD t-step self-tuning Diffusion Gram Kernel K^(t) + 1-step W_loc
+// [[Rcpp::export]]
+Rcpp::List build_diffusion_gram_cpp(const arma::mat& dmat, int k_loc = 10, int t_steps = 16, double alpha_loc = 1.0) {
+    int n = dmat.n_rows;
+    int k_use = std::max(1, std::min(k_loc, n - 1));
+    int t_use = std::max(1, t_steps);
+    double a_sq = std::pow(std::max(alpha_loc, 1e-6), 2);
+    arma::vec sig_i(n);
+    arma::umat mask(n, n, arma::fill::zeros);
+    for (int i = 0; i < n; ++i) {
+        arma::vec col_i = dmat.col(i);
+        arma::uvec ord = arma::sort_index(col_i);
+        int nb_end = std::min(k_use + 1, n);
+        for (int r = 0; r < nb_end; ++r) { int j = ord(r); mask(i, j) = 1; mask(j, i) = 1; }
+        double v = col_i(ord(std::min(k_use, n - 1)));
+        if (!std::isfinite(v) || v <= 1e-8) {
+            double fallback = 1.0; int cnt = 0;
+            for (int r = 0; r < n; ++r) {
+                double dv = col_i(ord(r));
+                if (dv > 1e-8) { cnt++; fallback = dv; if (cnt == k_use) break; }
+            }
+            v = fallback;
+        }
+        sig_i(i) = v;
+    }
+    arma::mat W_knn(n, n, arma::fill::zeros);
+    for (int j = 0; j < n; ++j) {
+        W_knn(j, j) = 1.0;
+        for (int i = j + 1; i < n; ++i) {
+            if (mask(i, j) > 0) {
+                double d = dmat(i, j);
+                double w = std::exp(-(d * d) / (a_sq * sig_i(i) * sig_i(j)));
+                W_knn(i, j) = w; W_knn(j, i) = w;
+            }
+        }
+    }
+    arma::vec row_s = arma::sum(W_knn, 1);
+    arma::mat P_rw = W_knn;
+    for (int i = 0; i < n; ++i) P_rw.row(i) /= std::max(row_s(i), 1e-12);
+    arma::mat Pt = arma::eye<arma::mat>(n, n);
+    arma::mat base = P_rw;
+    int e = t_use;
+    while (e > 0) {
+        if ((e & 1) == 1) Pt = Pt * base;
+        e >>= 1;
+        if (e > 0) base = base * base;
+    }
+    arma::mat G = Pt * Pt.t();
+    arma::vec rn = arma::sqrt(arma::clamp(G.diag(), 1e-15, 1e300));
+    arma::mat K_psd = arma::clamp(G / (rn * rn.t()), 0.0, 1.0);
+    K_psd = 0.5 * (K_psd + K_psd.t());
+    K_psd.diag().ones();
+    arma::mat W2 = K_psd % K_psd;
+    double Hg = std::log2(((double)n * (double)n) / std::max(arma::accu(W2), 1e-15));
+    arma::mat W_loc = W_knn; W_loc.diag().zeros();
+    arma::vec deg = arma::sum(W_loc, 1);
+    return Rcpp::List::create(Rcpp::Named("W2") = W2, Rcpp::Named("W_loc") = W_loc,
+                              Rcpp::Named("deg") = deg, Rcpp::Named("Hg") = Hg);
+}
 
 // [[Rcpp::export]]
 arma::mat build_ms_W_cpp(const arma::mat& dsq, double sig_base,
@@ -176,7 +244,8 @@ for (dn in names(ds_list)) {
       prof_mi[[as.character(kk)]]  <- calc_mi_plugin(best_c, ya)
     }
   }
-  pools[[dn]] <- list(X=X, y=y, N=N, P=P, dsq=dsq, sb=sb, ya=ya,
+  pools[[dn]] <- list(X=X, y=y, N=N, P=P, dmat=dmat, dsq=dsq, sb=sb, ya=ya,
+                      knn=prep_diff_knn(dmat, k_loc=10L), sp_cache=new.env(parent=emptyenv()),
                       prof_cls=prof_cls, prof_bic=prof_bic, prof_mi=prof_mi,
                       k_vals=as.integer(names(prof_cls)))
 }
@@ -188,17 +257,18 @@ cat("=== PART A: Frozen-Weight Study 4b Optimizer & Homotopy Ablation (20 seeds)
 seeds_20 <- c(10L, 23L, 42L, 77L, 0L, 30L, 13L, 5L, 7L, 43L,
               12L, 40L, 100L, 1L, 3L, 19L, 2L, 4L, 99L, 21L)
 
-eval_frozen_geom <- function(pl, k_int, sig_m, ms_r) {
+get_pl_sp <- function(pl, a_loc) {
+  a_q <- round(a_loc / 0.05) * 0.05; key <- sprintf("%.2f", a_q)
+  if (!exists(key, envir = pl$sp_cache, inherits = FALSE))
+    assign(key, prep_diff_spectral(pl$knn, alpha_loc = a_q, r_max = 60L), envir = pl$sp_cache)
+  get(key, envir = pl$sp_cache, inherits = FALSE)
+}
+
+eval_frozen_geom <- function(pl, k_int, a_loc = 1.0, t_st = 16L) {
   cls <- pl$prof_cls[[as.character(k_int)]]
   if (is.null(cls)) return(1e9)
-  W_lap <- build_ms_W_cpp(pl$dsq, pl$sb, sig_m, ms_r, 0.0)
-  deg <- rowSums(W_lap); W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-  Hg <- log2((as.numeric(pl$N)^2) / sum(W2))
-  tr <- eval_defi_terms_cpp(W2, W_lap, deg, as.integer(cls), Hg)
-  mi <- pl$prof_mi[[as.character(k_int)]]
-  dim_t <- (0.16 + 0.04 * log(max(pl$P, 2)) / log(max(pl$N, 3))) * tr["K"]
-  as.numeric(1.0 * tr["dH_sn"] + 0.35 * tr["H_N"] - 0.25 * mi + dim_t +
-             2.0 * tr["om_floor"] + 2.0 * tr["om_frag"] + 0.50 * tr["om_graph"])
+  sp_o <- get_pl_sp(pl, a_loc); phi_o <- build_phi_t(sp_o, t_st)
+  eval_hard_defi_spectral(sp_o, phi_o, cls, pl$prof_mi[[as.character(k_int)]], pl$P)$val
 }
 
 run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
@@ -206,22 +276,16 @@ run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
   mode <- match.arg(mode)
   set.seed(seed)
   k_min <- min(pl$k_vals); k_max <- max(pl$k_vals)
-  lo <- c(k_min, 0.40, 0.20); hi <- c(k_max, 1.80, 0.80)
+  lo <- c(k_min, 0.60, 8.0); hi <- c(k_max, 1.80, 32.0)
 
   eval_pt <- function(th, smooth_k = TRUE) {
     th <- pmin(pmax(th, lo), hi)
-    kt <- th[1]; sm <- th[2]; mr <- th[3]
-    W_lap <- build_ms_W_cpp(pl$dsq, pl$sb, sm, mr, 0.0)
-    deg <- rowSums(W_lap); W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-    Hg <- log2((as.numeric(pl$N)^2) / sum(W2))
+    kt <- th[1]; a_loc <- th[2]; t_st <- as.integer(round(th[3]))
+    sp_o <- get_pl_sp(pl, a_loc); phi_o <- build_phi_t(sp_o, t_st)
     sc_k <- function(kk) {
       cl <- pl$prof_cls[[as.character(kk)]]
       if (is.null(cl)) return(1e9)
-      tr <- eval_defi_terms_cpp(W2, W_lap, deg, as.integer(cl), Hg)
-      mi <- pl$prof_mi[[as.character(kk)]]
-      dim_t <- (0.16 + 0.04 * log(max(pl$P, 2)) / log(max(pl$N, 3))) * tr["K"]
-      as.numeric(1.0 * tr["dH_sn"] + 0.35 * tr["H_N"] - 0.25 * mi + dim_t +
-                 2.0 * tr["om_floor"] + 2.0 * tr["om_frag"] + 0.50 * tr["om_graph"])
+      eval_hard_defi_spectral(sp_o, phi_o, cl, pl$prof_mi[[as.character(kk)]], pl$P)$val
     }
     if (!smooth_k) {
       k_r <- max(k_min, min(k_max, as.integer(round(kt))))
@@ -258,7 +322,7 @@ run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
   damps <- 1 + 2 * max(0, sqrt((mu_eff - 1) / (d + 1)) - 1) + cs
   chiN <- sqrt(d) * (1 - 1 / (4 * d) + 1 / (21 * d^2))
 
-  m <- c(0.45, (0.80 - 0.40) / 1.40, 0.50); sigma <- 0.28
+  m <- c(0.45, (1.00 - 0.60) / 1.20, (16.0 - 8.0) / 24.0); sigma <- 0.28
   C <- diag(d); pc <- rep(0, d); ps <- rep(0, d)
   n_gen <- as.integer(floor(budget / lam))
   hist_list <- list()
@@ -302,7 +366,7 @@ for (dn in study4b_ds) {
   pl <- pools[[dn]]; kt <- length(unique(pl$y))
   k_bic <- pl$k_vals[which.max(pl$prof_bic)]
   ari_bic <- adjustedRandIndex(pl$prof_cls[[as.character(k_bic)]], pl$y)
-  sc_fix <- vapply(pl$k_vals, function(kk) eval_frozen_geom(pl, kk, 0.80, 0.50), numeric(1))
+  sc_fix <- vapply(pl$k_vals, function(kk) eval_frozen_geom(pl, kk, 1.00, 16L), numeric(1))
   k_fix <- pl$k_vals[which.min(sc_fix)]
   ari_fix <- adjustedRandIndex(pl$prof_cls[[as.character(k_fix)]], pl$y)
 
@@ -342,7 +406,8 @@ cat("\n=== PART B: True QMC Sobol GSA (randtoolbox::sobol, N_qmc = 1024, 9,216 e
 sobol_ds_all <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid", "Banknote")
 sobol_ds_var <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid")
 
-sig_grid <- seq(0.40, 1.40, by = 0.02)
+# Diffusion local scale grid alpha_loc in [0.60, 1.80] at t = 16
+sig_grid <- seq(0.60, 1.80, by = 0.04)
 sobol_cache <- list()
 for (dn in sobol_ds_all) {
   pl <- pools[[dn]]
@@ -356,14 +421,13 @@ for (dn in sobol_ds_all) {
     ari_v[ki] <- adjustedRandIndex(cl, pl$y)
   }
   for (si in seq_len(n_s)) {
-    W_lap <- build_ms_W_cpp(pl$dsq, pl$sb, sig_grid[si], 0.50, 0.0)
-    deg <- rowSums(W_lap); W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-    Hg <- log2((as.numeric(pl$N)^2) / sum(W2))
+    sp_o <- prep_diff_spectral(pl$knn, alpha_loc = sig_grid[si], r_max = 60L)
+    phi_o <- build_phi_t(sp_o, 16L)
     for (ki in seq_len(n_k)) {
       cl <- pl$prof_cls[[as.character(pl$k_vals[ki])]]
-      tr <- eval_defi_terms_cpp(W2, W_lap, deg, as.integer(cl), Hg)
-      dH_m[si, ki] <- tr["dH_sn"]; HN_m[si, ki] <- tr["H_N"]
-      fl_m[si, ki] <- tr["om_floor"]; fr_m[si, ki] <- tr["om_frag"]; gr_m[si, ki] <- tr["om_graph"]
+      tr <- eval_hard_defi_spectral(sp_o, phi_o, cl, 0.0, pl$P)
+      dH_m[si, ki] <- tr$dH_sn; HN_m[si, ki] <- tr$H_N
+      fl_m[si, ki] <- tr$om_floor; fr_m[si, ki] <- tr$om_frag; gr_m[si, ki] <- tr$om_graph
     }
   }
   sobol_cache[[dn]] <- list(k_vals = pl$k_vals, N = pl$N, P = pl$P,
@@ -371,10 +435,10 @@ for (dn in sobol_ds_all) {
                             mi = mi_v, ari = ari_v)
 }
 
-param_names <- c("a1", "a2", "b", "c_N", "eta", "sigma_rel", "g_bal")
-param_def   <- c(1.00, 0.35, 0.25, 0.16, 0.50, 0.80, 2.00)
-param_lo    <- c(0.40, 0.05, 0.00, 0.02, 0.10, 0.40, 0.50)
-param_hi    <- c(1.60, 0.70, 0.50, 0.35, 1.00, 1.40, 3.50)
+param_names <- c("a1", "a2", "b", "c_N", "eta", "alpha_loc", "g_bal")
+param_def   <- c(1.00, 0.35, 0.25, 0.16, 0.50, 1.00, 2.00)
+param_lo    <- c(0.40, 0.05, 0.00, 0.02, 0.10, 0.60, 0.50)
+param_hi    <- c(1.60, 0.70, 0.50, 0.35, 1.00, 1.80, 3.50)
 
 eval_sobol_matrix <- function(Xmat, sc) {
   m_rows <- nrow(Xmat)
@@ -384,7 +448,7 @@ eval_sobol_matrix <- function(Xmat, sc) {
   for (i in seq_len(m_rows)) {
     a1 <- Xmat[i, 1]; a2 <- Xmat[i, 2]; b <- Xmat[i, 3]
     cN <- Xmat[i, 4]; et <- Xmat[i, 5]; sr <- Xmat[i, 6]; gb <- Xmat[i, 7]
-    si <- max(1L, min(length(sig_grid), as.integer(round((sr - 0.40) / 0.02)) + 1L))
+    si <- max(1L, min(length(sig_grid), as.integer(round((sr - 0.60) / 0.04)) + 1L))
     j_vec <- a1 * sc$dH[si, ] + a2 * sc$HN[si, ] - b * sc$mi +
              (cN + 0.04 * log_ratio) * k_v + gb * sc$fl[si, ] + 2.0 * sc$fr[si, ] + et * sc$gr[si, ]
     best_idx <- which.min(j_vec)
@@ -471,7 +535,7 @@ sw_df <- do.call(rbind, sweep_rows)
 p_labels <- c(
   a1 = "a[1]~(Spectral)", a2 = "a[2]~(Coding)", b = "b~(Relevance)",
   c_N = "c[N]~(Complexity)", eta = "eta~(Norm.~Cut)",
-  sigma_rel = "sigma[rel]~(Bandwidth)", g_bal = "gamma[bal]~(Balance)"
+  alpha_loc = "alpha[loc]~(Local~Scale)", g_bal = "gamma[bal]~(Balance)"
 )
 sob_agg <- aggregate(ST ~ Metric + Parameter, data = sob_nondeg, FUN = mean)
 sob_agg$MetricLabel <- factor(
@@ -500,13 +564,13 @@ p_top <- ggplot(sob_agg, aes(x = ST, y = Parameter, fill = MetricLabel)) +
   theme(legend.position = "top", panel.grid.minor = element_blank(),
         plot.title = element_text(size = 10.2))
 
-sw_sub <- sw_df[sw_df$Parameter %in% c("c_N", "a1", "a2", "sigma_rel", "eta", "b"), ]
+sw_sub <- sw_df[sw_df$Parameter %in% c("c_N", "a1", "a2", "alpha_loc", "eta", "b"), ]
 sw_sub$ParamFac <- factor(sw_sub$Parameter,
-  levels = c("c_N", "a1", "a2", "sigma_rel", "eta", "b"),
+  levels = c("c_N", "a1", "a2", "alpha_loc", "eta", "b"),
   labels = c("c[N]~'(Complexity, def = 0.16)'",
              "a[1]~'(Spectral, def = 1.00)'",
              "a[2]~'(Coding, def = 0.35)'",
-             "sigma[rel]~'(Bandwidth, def = 0.80)'",
+             "alpha[loc]~'(Local Scale, def = 1.00)'",
              "eta~'(Norm. Cut, def = 0.50)'",
              "b~'(Relevance, def = 0.25)'"))
 
@@ -518,7 +582,7 @@ p_bot <- ggplot(sw_sub, aes(x = Val, y = ARI, color = Dataset)) +
                                 Overlap_Mock = "#D97706", Thyroid = "#DC2626", Banknote = "#7C3AED")) +
   coord_cartesian(ylim = c(0.40, 1.03)) +
   labs(title = expression(bold("(B) Univariate Stability Plateaus Around Frozen Operating Point " * bolditalic(omega)[0] * " (Dotted Vertical Lines)")),
-       subtitle = "Banknote is shown for plateau reference (near-constant Var(ARI) = 0.002 across the full box; excluded from Panel A ratio average)",
+       subtitle = "Banknote is shown for plateau reference (near-constant Var(ARI) = 0.001 across the full box; excluded from Panel A ratio average)",
        x = "Parameter Value", y = "Adjusted Rand Index (ARI)", color = "Dataset") +
   theme_minimal(base_size = 9) +
   theme(legend.position = "bottom", panel.grid.minor = element_blank(),
@@ -535,26 +599,20 @@ cat("Regenerated QMC figs/fig_sobol_ari_master.pdf successfully!\n")
 # PART C: Regenerate Figure 2 (figs/cmaes_trajectory_twodiamonds.pdf)
 #         Strictly on Frozen-Weight 3D CMA-ES Domain (b = 100, sigma_rel in [0.40, 1.80])
 # =============================================================================
-cat("\n=== PART C: Regenerating Figure 2 (Frozen-Weight 3D CMA-ES, b = 100, sigma_rel in [0.40, 1.80]) ===\n")
+cat("\n=== PART C: Regenerating Figure 2 (Frozen-Weight 3D Diffusion-CMA-ES, b = 100, alpha_loc in [0.60, 1.80]) ===\n")
 pl_td <- pools[["TwoDiamonds"]]
 tr_res <- run_3d_opt(pl_td, "cmaes_smooth", budget = 100L, seed = 42L, trace = TRUE)
 
-# Evaluate surrogate contour grid over K_tilde in [2, 8] x sigma_rel in [0.40, 1.80] at r_ms = 0.50
+# Evaluate surrogate contour grid over K_tilde in [2, 8] x alpha_loc in [0.60, 1.80] at t = 16
 kt_g <- seq(2.0, 8.0, length.out = 61)
-sr_g <- seq(0.40, 1.80, length.out = 29)
-# Precompute exact integer K objectives along sr_g
+sr_g <- seq(0.60, 1.80, length.out = 25)
 int_mat <- matrix(0, length(sr_g), length(pl_td$k_vals))
 for (si in seq_along(sr_g)) {
-  W_lap <- build_ms_W_cpp(pl_td$dsq, pl_td$sb, sr_g[si], 0.50, 0.0)
-  deg <- rowSums(W_lap); W_u <- W_lap; diag(W_u) <- 1.0; W2 <- W_u * W_u
-  Hg <- log2((as.numeric(pl_td$N)^2) / sum(W2))
+  sp_o <- prep_diff_spectral(pl_td$knn, alpha_loc = sr_g[si], r_max = 60L)
+  phi_o <- build_phi_t(sp_o, 16L)
   for (ki in seq_along(pl_td$k_vals)) {
     kk <- pl_td$k_vals[ki]; cl <- pl_td$prof_cls[[as.character(kk)]]
-    tr <- eval_defi_terms_cpp(W2, W_lap, deg, as.integer(cl), Hg)
-    mi <- pl_td$prof_mi[[as.character(kk)]]
-    dim_t <- (0.16 + 0.04 * log(max(pl_td$P, 2)) / log(max(pl_td$N, 3))) * tr["K"]
-    int_mat[si, ki] <- as.numeric(1.0 * tr["dH_sn"] + 0.35 * tr["H_N"] - 0.25 * mi + dim_t +
-                                  2.0 * tr["om_floor"] + 2.0 * tr["om_frag"] + 0.50 * tr["om_graph"])
+    int_mat[si, ki] <- eval_hard_defi_spectral(sp_o, phi_o, cl, pl_td$prof_mi[[as.character(kk)]], pl_td$P)$val
   }
 }
 grid_df <- expand.grid(kt = kt_g, sr = sr_g)
@@ -577,7 +635,7 @@ make_ellipse <- function(h) {
   circ <- rbind(cos(ang), sin(ang))
   ell <- t(ev$vectors %*% diag(sqrt(pmax(ev$values, 1e-8)), 2) %*% circ)
   data.frame(kt = pmin(pmax(h$mean_phys[1] + ell[, 1], 2.0), 8.0),
-             sr = pmin(pmax(h$mean_phys[2] + ell[, 2], 0.40), 1.80))
+             sr = pmin(pmax(h$mean_phys[2] + ell[, 2], 0.60), 1.80))
 }
 
 top_panels <- list(); bot_panels <- list()
@@ -598,10 +656,10 @@ for (idx in seq_along(gens_show)) {
     geom_point(data = pts_g, aes(x = kt, y = sr), color = "black", fill = "white", shape = 21, size = 1.6) +
     geom_point(data = mean_df, aes(x = mx, y = my), color = "#DC2626", shape = 18, size = 3.2) +
     scale_fill_viridis_c(option = "mako", direction = -1, name = expression(tilde(J)[DEFI])) +
-    coord_cartesian(xlim = c(2.0, 8.0), ylim = c(0.40, 1.80)) +
-    labs(title = bquote(bold("Gen " * .(g) * ": " * tilde(K) * " = " * .(sprintf("%.2f", h$mean_phys[1])) * ", " * sigma[rel] * " = " * .(sprintf("%.2f", h$mean_phys[2])))),
+    coord_cartesian(xlim = c(2.0, 8.0), ylim = c(0.60, 1.80)) +
+    labs(title = bquote(bold("Gen " * .(g) * ": " * tilde(K) * " = " * .(sprintf("%.2f", h$mean_phys[1])) * ", " * alpha[loc] * " = " * .(sprintf("%.2f", h$mean_phys[2])))),
          x = expression("Relaxed Cluster Count " * tilde(K)),
-         y = if (idx == 1L) expression("Bandwidth Scale " * sigma[rel]) else NULL) +
+         y = if (idx == 1L) expression("Local Scale " * alpha[loc]) else NULL) +
     theme_bw(base_size = 8.5) +
     theme(legend.position = if (idx == 3L) "right" else "none",
           panel.grid = element_blank(), plot.title = element_text(size = 8.8))
@@ -621,4 +679,4 @@ fig2 <- (top_panels[[1]] | top_panels[[2]] | top_panels[[3]]) /
 pdf("figs/cmaes_trajectory_twodiamonds.pdf", width = 10.6, height = 5.6)
 print(fig2)
 dev.off()
-cat("Regenerated Figure 2 (figs/cmaes_trajectory_twodiamonds.pdf) within sigma_rel in [0.40, 1.80], b = 100!\n")
+cat("Regenerated Figure 2 (figs/cmaes_trajectory_twodiamonds.pdf) within alpha_loc in [0.60, 1.80], b = 100!\n")
