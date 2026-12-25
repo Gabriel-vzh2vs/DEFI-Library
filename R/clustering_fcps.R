@@ -345,6 +345,13 @@ select_scale_soft_defi2 <- function(
 #'   \code{"quad"} (\eqn{q = 2}).
 #' @param refine Logical; run Stage-2 \code{\link{optimize_adaptive_kl_povm_defi}}
 #'   (default \code{TRUE}).
+#' @param conflict_abstain Logical; retain the Stage-1 partition when Stage-2
+#'   diagnostics detect a distributional-pass / graph-collapse conflict
+#'   (\eqn{g_{\mathrm{PPC}} - g_{\mathrm{Graph}} \ge \mathrm{conflict\_thresh}}
+#'   and \eqn{g_{\mathrm{Graph}} < 0.05}, default \code{TRUE}).
+#' @param conflict_thresh Minimum distributional-minus-graph excess
+#'   \eqn{g_{\mathrm{PPC}} - g_{\mathrm{Graph}}} required to trigger Stage-2
+#'   conflict abstention (default \code{0.35}).
 #' @param sigma_mult Multiscale kernel bandwidth multiplier (default \code{0.8}).
 #' @param allow_k1 Logical; enable density-gated \eqn{K = 1} null test.
 #' @param k_loc Local neighborhood scale for the Stage-2 self-tuning diffusion graph.
@@ -368,6 +375,11 @@ select_scale_soft_defi2 <- function(
 #'   \item{summary_table}{Tidy tibble summarizing each cluster's size, soft mass,
 #'     mean confidence, and within-cluster Renyi-2 entropy.}
 #'   \item{stage1, stage2}{Detailed Stage-1 and Stage-2 fit objects.}
+#'   \item{stage2_abstained}{Logical indicating whether Stage-2 refinement was
+#'     abstained due to a distributional-pass / graph-collapse conflict.}
+#'   \item{stage2_reason}{Character status (\code{"applied"},
+#'     \code{"abstained_graph_conflict"}, \code{"not_requested"}, or
+#'     \code{"k1_null"}).}
 #' }
 #' @export
 #' @examples
@@ -378,6 +390,7 @@ select_scale_soft_defi2 <- function(
 #' \donttest{plot(fit)}
 defi_cluster <- function(X, cols = NULL, scale_data = FALSE, max_k = 8L,
                          mode = c("povm", "quad"), refine = TRUE,
+                         conflict_abstain = TRUE, conflict_thresh = 0.35,
                          sigma_mult = 0.8, allow_k1 = TRUE, k_loc = 10L,
                          B_null = 40L, maxit = 250L, seed = 42L) {
     mode <- match.arg(mode)
@@ -391,17 +404,35 @@ defi_cluster <- function(X, cols = NULL, scale_data = FALSE, max_k = 8L,
                                   ent_order = 2L)
 
     s2 <- NULL
+    stage2_abstained <- FALSE
+    stage2_reason <- if (!isTRUE(refine)) "not_requested" else "k1_null"
     if (isTRUE(refine) && s1$K > 1L) {
         W_diff <- build_self_tuning_diffusion_W(dist_mat = cache$dist_mat, k_loc = k_loc)
         s2 <- optimize_adaptive_kl_povm_defi(
             X = X_mat, U0 = s1$z, W = W_diff, gmm_fit = s1$gmm_fit,
             k_loc = k_loc, B_null = B_null, maxit = maxit, seed = seed
         )
-        cls_out <- s2$hard_clusters
-        U_out <- s2$U
-        final_eval <- s1$eval_fn(U_out)
-        defi_score_final <- final_eval$fit
-        H_wc_final <- final_eval$H_wc
+        d_s2 <- s2$diagnostics
+        abstain_now <- isTRUE(conflict_abstain) &&
+            is.finite(d_s2$g_ppc) && is.finite(d_s2$g_graph) &&
+            ((d_s2$g_ppc - d_s2$g_graph) >= conflict_thresh) &&
+            (d_s2$g_graph < 0.05)
+
+        if (abstain_now) {
+            stage2_abstained <- TRUE
+            stage2_reason <- "abstained_graph_conflict"
+            cls_out <- s1$classification
+            U_out <- s1$z
+            defi_score_final <- s1$fit
+            H_wc_final <- s1$H_wc
+        } else {
+            stage2_reason <- "applied"
+            cls_out <- s2$hard_clusters
+            U_out <- s2$U
+            final_eval <- s1$eval_fn(U_out)
+            defi_score_final <- final_eval$fit
+            H_wc_final <- final_eval$H_wc
+        }
     } else {
         cls_out <- s1$classification
         U_out <- s1$z
@@ -477,6 +508,8 @@ defi_cluster <- function(X, cols = NULL, scale_data = FALSE, max_k = 8L,
         feature_names = inp$feature_names,
         stage1 = s1,
         stage2 = s2,
+        stage2_abstained = stage2_abstained,
+        stage2_reason = stage2_reason,
         runtime_sec = proc.time()[["elapsed"]] - t0
     ), class = "defi_cluster")
 }
@@ -542,8 +575,9 @@ summary.defi_cluster <- function(object, ...) {
                 object$defi_score, object$stage1_defi_score))
     if (!is.null(object$stage2)) {
         d <- object$stage2$diagnostics
-        cat(sprintf("  Adaptive KL-POVM    : g_PPC = %.3f | g_Graph = %.3f | mean(eta) = %.3f | %s\n",
-                    d$g_ppc, d$g_graph, object$stage2$mean_eta, d$conflict_flag))
+        ab_tag <- if (isTRUE(object$stage2_abstained)) " [abstained: Stage-1 retained]" else ""
+        cat(sprintf("  Adaptive KL-POVM    : g_PPC = %.3f | g_Graph = %.3f | mean(eta) = %.3f | %s%s\n",
+                    d$g_ppc, d$g_graph, object$stage2$mean_eta, d$conflict_flag, ab_tag))
     }
     cat("\nCluster Breakdown:\n")
     print(object$summary_table)
@@ -561,8 +595,9 @@ print.defi_cluster <- function(x, ...) {
     cat("  Cluster sizes :", paste(table(x$classification), collapse = ", "), "\n")
     if (!is.null(x$stage2)) {
         d <- x$stage2$diagnostics
-        cat(sprintf("  KL-POVM gates : g_PPC = %.3f | g_Graph = %.3f | mean(eta) = %.3f | %s\n",
-                    d$g_ppc, d$g_graph, x$stage2$mean_eta, d$conflict_flag))
+        ab_tag <- if (isTRUE(x$stage2_abstained)) " [abstained: Stage-1 retained]" else ""
+        cat(sprintf("  KL-POVM gates : g_PPC = %.3f | g_Graph = %.3f | mean(eta) = %.3f | %s%s\n",
+                    d$g_ppc, d$g_graph, x$stage2$mean_eta, d$conflict_flag, ab_tag))
     }
     cat(sprintf("  Elapsed       : %.3f s  (use `$clusters` for tibble, `plot()` for graphics)\n",
                 x$runtime_sec))
@@ -639,9 +674,10 @@ plot.defi_cluster <- function(x, type = c("clusters", "scores", "uncertainty", "
 
     sub_txt <- sprintf("K* = %d (%s) | DEFI = %.2f", x$K, x$model, x$defi_score)
     if (!is.null(x$stage2)) {
-        sub_txt <- sprintf("%s | g_PPC = %.2f, g_Graph = %.2f",
+        ab_tag <- if (isTRUE(x$stage2_abstained)) " [abstained]" else ""
+        sub_txt <- sprintf("%s | g_PPC = %.2f, g_Graph = %.2f%s",
                            sub_txt, x$stage2$diagnostics$g_ppc,
-                           x$stage2$diagnostics$g_graph)
+                           x$stage2$diagnostics$g_graph, ab_tag)
     }
 
     if (use_gg && type != "all") {

@@ -11,6 +11,8 @@ defi_cluster(
   max_k = 8L,
   mode = c("povm", "quad"),
   refine = TRUE,
+  conflict_abstain = TRUE,
+  conflict_thresh = 0.35,
   sigma_mult = 0.8,
   allow_k1 = TRUE,
   k_loc = 10L,
@@ -37,6 +39,15 @@ variance before clustering (default \code{FALSE}).}
 
 \item{refine}{Logical; run Stage-2 \code{\link{optimize_adaptive_kl_povm_defi}}
 (default \code{TRUE}).}
+
+\item{conflict_abstain}{Logical; retain the Stage-1 partition when Stage-2
+diagnostics detect a distributional-pass / graph-collapse conflict
+(\eqn{g_{\mathrm{PPC}} - g_{\mathrm{Graph}} \ge \mathrm{conflict\_thresh}}
+and \eqn{g_{\mathrm{Graph}} < 0.05}, default \code{TRUE}).}
+
+\item{conflict_thresh}{Minimum distributional-minus-graph excess
+\eqn{g_{\mathrm{PPC}} - g_{\mathrm{Graph}}} required to trigger Stage-2
+conflict abstention (default \code{0.35}).}
 
 \item{sigma_mult}{Multiscale kernel bandwidth multiplier (default \code{0.8}).}
 
@@ -68,6 +79,11 @@ probabilities \code{prob_1..prob_K}.}
 \item{summary_table}{Tidy tibble summarizing each cluster's size, soft mass,
 mean confidence, and within-cluster Renyi-2 entropy.}
 \item{stage1, stage2}{Detailed Stage-1 and Stage-2 fit objects.}
+\item{stage2_abstained}{Logical indicating whether Stage-2 refinement was
+abstained due to a distributional-pass / graph-collapse conflict.}
+\item{stage2_reason}{Character status (\code{"applied"},
+\code{"abstained_graph_conflict"}, \code{"not_requested"}, or
+\code{"k1_null"}).}
 }
 }
 \description{

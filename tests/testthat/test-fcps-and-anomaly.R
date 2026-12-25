@@ -50,6 +50,30 @@ test_that("defi_cluster accepts user data.frame, returns DEFI score, tibble, and
     }
 })
 
+test_that("defi_cluster conflict abstention guards against PPC-pass / graph-collapse regressions", {
+    # Multi-scale overlapping Gaussian mixture (S4_VeryHard geometry)
+    set.seed(23L)
+    X_s4 <- rbind(
+        matrix(rnorm(300L * 2L, mean = c(0, 0), sd = 0.2), ncol = 2L),
+        matrix(rnorm(100L * 2L, mean = c(3, 0), sd = 0.8), ncol = 2L),
+        matrix(rnorm(50L  * 2L, mean = c(1.5, 3), sd = 1.2), ncol = 2L)
+    )
+    y_s4 <- c(rep(1L, 300L), rep(2L, 100L), rep(3L, 50L))
+
+    fit_safe <- defi_cluster(X_s4, max_k = 5L, B_null = 20L, maxit = 120L,
+                             conflict_abstain = TRUE, seed = 42L)
+    fit_raw  <- defi_cluster(X_s4, max_k = 5L, B_null = 20L, maxit = 120L,
+                             conflict_abstain = FALSE, seed = 42L)
+
+    expect_true(fit_safe$stage2_abstained)
+    expect_equal(fit_safe$stage2_reason, "abstained_graph_conflict")
+    expect_equal(fit_safe$classification, fit_safe$stage1$classification)
+    expect_gt(defi_ari(fit_safe$classification, y_s4), 0.70)
+    expect_gt(defi_ari(fit_safe$classification, y_s4),
+              defi_ari(fit_raw$classification, y_s4) + 0.20)
+    expect_false(fit_raw$stage2_abstained)
+})
+
 test_that("AD-Soft-DEFI-2-ICL recovers participation ratio and off-subspace OOD anomalies", {
     set.seed(19)
     # 2D linear subspace embedded in R^20 + 6 off-subspace outliers
