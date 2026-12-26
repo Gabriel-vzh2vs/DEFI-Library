@@ -1,9 +1,9 @@
-# Information Sciences (2026) Manuscript Replication Package (`v1.3.0-ins`)
+# Information Sciences (2026) Manuscript Replication Package (`v1.3.1-ins`)
 
 Replication scripts, helper implementations, and full-precision benchmark CSV artifacts for:
 
 > **The Double-Entropy Fit Index (DEFI): A Regularized Information-Theoretic Framework for Partition Selection**  
-> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026, release tag `v1.3.0-ins`).
+> Gabriel Lawrence and Daniel Otero-León (*Information Sciences*, 2026, release tag `v1.3.1-ins`).
 
 The primary scoring engine across variable networks (Study 1) and observation clustering (Studies 2--4) uses the positive-semidefinite $t$-step self-tuning Diffusion Gram kernel $\mathbf{K}^{(t)}$ with exact unit diagonal ($k_{\mathrm{loc}} = \min(3, \lfloor P/3 \rfloor), t = 4$ on variable correlation dissimilarity; $k_{\mathrm{loc}} = 10, t = 16$ on observation distances) paired with the 1-step local graph $\mathbf{W}_{\mathrm{loc}}^{(0)}$ at a single fixed weight vector $\boldsymbol{\omega}_0$. Core functions `build_diffusion_gram()`, `eval_hard_defi_diffusion()`, and `select_hard_defi_diffusion()` are exported directly from the root `DEFI` R package (`R/adaptive_kl_povm.R` and `R/clustering_fcps.R`), and the $\mathcal{O}(N r^2 + k N)$ per-candidate (linear in $N$ for fixed rank $r$ after graph and basis construction) reversible spectral factorization resides in `scripts/diffusion_gram_helper.R` (mirrored in `helpers/`).
 
