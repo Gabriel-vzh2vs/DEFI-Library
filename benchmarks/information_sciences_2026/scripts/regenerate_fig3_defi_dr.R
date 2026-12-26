@@ -112,11 +112,19 @@ calc_mi <- function(a, b) {
 
 # Dual projection V_full = X^T U_obs Lambda_obs^{-1/2} (exact Eq. (23)-(24), NO fallback!)
 V_full <- crossprod(X_lift, U_obs[, 1:6]) %*% diag(1 / sqrt(L_obs[1:6]), 6)
+Vrot_m2 <- NULL
+s_m2 <- NULL
 decomp_rows <- list()
 for (m in 2:6) {
   Vm <- V_full[, 1:m, drop = FALSE]
   Vrot <- tryCatch(varimax(Vm)$loadings[, 1:m, drop = FALSE], error = function(e) Vm)
   s <- apply(abs(Vrot), 1, which.max)
+  if (m == 2L) {
+    # Order columns so Dim 1 corresponds to Arc-Length sensors (X1..X6) and Dim 2 to Ribbon-Width (X7..X12)
+    ord_c <- if (mean(abs(Vrot[1:6, 1])) >= mean(abs(Vrot[1:6, 2]))) c(1L, 2L) else c(2L, 1L)
+    Vrot_m2 <- Vrot[, ord_c, drop = FALSE]
+    s_m2 <- apply(abs(Vrot_m2), 1, which.max)
+  }
   tab_s <- table(s)
   feasible <- (length(tab_s) == m && min(tab_s) >= 2L)
   if (!feasible) {
@@ -151,85 +159,144 @@ dec_df <- do.call(rbind, decomp_rows)
 write.csv(dec_df, "data/fig3_defi_dr_pillars.csv", row.names = FALSE)
 print(dec_df, digits = 4, row.names = FALSE)
 
-# Build 6-panel publication figure strictly from exact Eq. (24) outputs
-i_start <- which.min(abs(t_arc - 2.0 * pi) + 0.3 * abs(w_rib + 3))
-i_end   <- which.min(abs(t_arc - 4.0 * pi) + 0.3 * abs(w_rib - 3))
+# Build 6-panel publication figure strictly from exact Eq. (23)-(24) outputs
+# Pick two points on adjacent curls with opposite ribbon widths so the 3D geodesic path winds visibly across the 3D sheet
+i_start <- which.min(abs(t_arc - 2.0 * pi) + 0.35 * abs(w_rib + 3.5))
+i_end   <- which.min(abs(t_arc - 4.0 * pi) + 0.35 * abs(w_rib - 3.0))
 sp_path <- as.integer(shortest_paths(g_iso, from = i_start, to = i_end)$vpath[[1]])
 
+# (a) True 3D perspective projection of the Swiss-roll ribbon manifold (showing width + curl + k-NN mesh)
+# Coordinates in X3: col 1 = x (t cos t), col 2 = y (ribbon width w_rib in [-6, 6]), col 3 = z (t sin t)
+proj3d <- function(M, yaw_deg = -38, pitch_deg = 24, dist_cam = 58) {
+  cy <- cos(yaw_deg * pi / 180); sy <- sin(yaw_deg * pi / 180)
+  cp <- cos(pitch_deg * pi / 180); sp <- sin(pitch_deg * pi / 180)
+  # Scale ribbon width slightly for visual clarity of the 3D sheet
+  x <- M[, 1]; y <- M[, 2] * 1.45; z <- M[, 3]
+  # Yaw around vertical (z) axis, then pitch around horizontal axis
+  x1 <-  cy * x - sy * y
+  y1 <-  sy * x + cy * y
+  z1 <-  z
+  xp <-  x1
+  yp <-  cp * z1 - sp * y1
+  dp <-  sp * z1 + cp * y1  # depth along viewing ray (larger = closer)
+  persp <- dist_cam / (dist_cam - dp)
+  data.frame(u = xp * persp, v = yp * persp, depth = dp)
+}
+
+# Parametric wireframe surface grid of the 3D ribbon manifold
+t_grid <- seq(1.5 * pi, 4.5 * pi, length.out = 90)
+w_grid <- seq(-6, 6, length.out = 9)
+mesh_lines <- list()
+lid <- 0L
+for (wg in w_grid) {
+  lid <- lid + 1L
+  P_l <- proj3d(cbind(t_grid * cos(t_grid), rep(wg, length(t_grid)), t_grid * sin(t_grid)))
+  P_l$gid <- lid; P_l$kind <- "arc"
+  mesh_lines[[lid]] <- P_l
+}
+for (tg in seq(1.5 * pi, 4.5 * pi, length.out = 22)) {
+  lid <- lid + 1L
+  P_l <- proj3d(cbind(rep(tg * cos(tg), length(w_grid)), w_grid, rep(tg * sin(tg), length(w_grid))))
+  P_l$gid <- lid; P_l$kind <- "rib"
+  mesh_lines[[lid]] <- P_l
+}
+mesh_df <- do.call(rbind, mesh_lines)
+
+# Project manifold points, k-NN graph edges, geodesic path, and Euclidean shortcut
+P3 <- proj3d(X3)
+pts_df <- data.frame(u = P3$u, v = P3$v, depth = P3$depth, t_arc = t_arc)
+pts_df <- pts_df[order(pts_df$depth), ]  # painter's depth sort: back to front
+
 edges_df <- as.data.frame(as_edgelist(g_iso))
-names(edges_df) <- c("u", "v")
-edges_df$x1 <- X3[edges_df$u, 1]; edges_df$y1 <- X3[edges_df$u, 3]
-edges_df$x2 <- X3[edges_df$v, 1]; edges_df$y2 <- X3[edges_df$v, 3]
-pts_df  <- data.frame(x = X3[, 1], y = X3[, 3], t_arc = t_arc)
-path_df <- data.frame(x = X3[sp_path, 1], y = X3[sp_path, 3])
-euc_df  <- data.frame(x = c(X3[i_start, 1], X3[i_end, 1]), y = c(X3[i_start, 3], X3[i_end, 3]))
+names(edges_df) <- c("u_i", "v_i")
+edges_df$x1 <- P3$u[edges_df$u_i]; edges_df$y1 <- P3$v[edges_df$u_i]
+edges_df$x2 <- P3$u[edges_df$v_i]; edges_df$y2 <- P3$v[edges_df$v_i]
+edges_df$depth <- 0.5 * (P3$depth[edges_df$u_i] + P3$depth[edges_df$v_i])
+edges_df <- edges_df[order(edges_df$depth), ]
+
+path_df <- data.frame(u = P3$u[sp_path], v = P3$v[sp_path])
+euc_df  <- data.frame(u = c(P3$u[i_start], P3$u[i_end]), v = c(P3$v[i_start], P3$v[i_end]))
+
+# Subtle 3D axis triad in bottom-left corner
+orig3 <- proj3d(matrix(c(-12, -5.5, -13), 1, 3))
+ax_x  <- proj3d(matrix(c(-7.5, -5.5, -13), 1, 3))
+ax_y  <- proj3d(matrix(c(-12, -1.5, -13), 1, 3))
+ax_z  <- proj3d(matrix(c(-12, -5.5, -8.5), 1, 3))
+triad_df <- data.frame(
+  x1 = rep(orig3$u, 3), y1 = rep(orig3$v, 3),
+  x2 = c(ax_x$u, ax_y$u, ax_z$u), y2 = c(ax_x$v, ax_y$v, ax_z$v),
+  lbl = c("x[1]", "x[2]", "x[3]")
+)
 
 p_a <- ggplot() +
+  geom_path(data = mesh_df, aes(x = u, y = v, group = gid),
+            color = "grey78", linewidth = 0.28, alpha = 0.70) +
   geom_segment(data = edges_df, aes(x = x1, y = y1, xend = x2, yend = y2),
-               color = "grey84", linewidth = 0.2, alpha = 0.55) +
-  geom_point(data = pts_df, aes(x = x, y = y, color = t_arc), size = 1.2, alpha = 0.9) +
-  geom_path(data = path_df, aes(x = x, y = y), color = "#DC2626", linewidth = 1.25) +
-  geom_line(data = euc_df, aes(x = x, y = y), color = "#1D4ED8", linewidth = 1.1) +
-  geom_point(data = euc_df, aes(x = x, y = y), color = c("#DC2626", "#1D4ED8"), size = 2.5) +
-  annotate("label", x = -11.5, y = 13.5, label = "Geodesic path", color = "#DC2626",
-           fill = "white", size = 2.6, fontface = "bold", hjust = 0) +
-  annotate("label", x = -11.5, y = 9.8, label = "Euclidean shortcut", color = "#1D4ED8",
-           fill = "white", size = 2.6, fontface = "bold", hjust = 0) +
+               color = "grey72", linewidth = 0.16, alpha = 0.35) +
+  geom_point(data = pts_df, aes(x = u, y = v, color = t_arc), size = 1.15, alpha = 0.90) +
+  geom_path(data = path_df, aes(x = u, y = v), color = "#DC2626", linewidth = 1.35) +
+  geom_line(data = euc_df, aes(x = u, y = v), color = "#1D4ED8", linewidth = 1.15, linetype = "dashed") +
+  geom_point(data = euc_df, aes(x = u, y = v), fill = c("#DC2626", "#1D4ED8"),
+             color = "white", shape = 21, size = 2.9, stroke = 0.7) +
+  geom_segment(data = triad_df, aes(x = x1, y = y1, xend = x2, yend = y2),
+               color = "grey35", linewidth = 0.45,
+               arrow = arrow(length = unit(0.10, "cm"), type = "closed")) +
+  geom_text(data = triad_df, aes(x = x2 + c(0.9, 0.9, 0.0), y = y2 + c(-0.3, 0.3, 1.0), label = lbl),
+            parse = TRUE, size = 2.3, color = "grey30", fontface = "bold") +
+  annotate("label", x = min(pts_df$u) - 0.8, y = max(pts_df$v) + 2.8,
+           label = "Geodesic path (on 3D ribbon)", color = "#DC2626",
+           fill = "white", size = 2.45, fontface = "bold", hjust = 0) +
+  annotate("label", x = min(pts_df$u) - 0.8, y = max(pts_df$v) - 0.3,
+           label = "Euclidean shortcut (off manifold)", color = "#1D4ED8",
+           fill = "white", size = 2.45, fontface = "bold", hjust = 0) +
   scale_color_viridis_c(option = "plasma", guide = "none") +
-  coord_cartesian(xlim = c(-13, 15.5), ylim = c(-14, 15.5)) +
-  labs(title = "(a) 3D Ribbon Manifold & Neighborhood Graph", x = NULL, y = NULL) +
+  coord_cartesian(xlim = c(min(pts_df$u) - 2.0, max(pts_df$u) + 1.8),
+                  ylim = c(min(pts_df$v) - 2.6, max(pts_df$v) + 4.2)) +
+  labs(title = "(a) 3D Swiss-Roll Ribbon & Geodesic Graph", x = NULL, y = NULL) +
   theme_bw(base_size = 8.5) +
   theme(axis.text = element_blank(), axis.ticks = element_blank(),
         panel.grid = element_blank(), plot.title = element_text(face = "bold", size = 9.5))
 
-# (b) Exact Eq. (24) Deterministic Pillars (feasible ranks plotted; infeasible ranks shaded J = +Inf)
-feas_df   <- dec_df[dec_df$Feasible, ]
-infeas_ms <- dec_df$m[!dec_df$Feasible]
-dec_long <- rbind(
-  data.frame(m = feas_df$m, Pillar = "Total",   Value = feas_df$Total_J),
-  data.frame(m = feas_df$m, Pillar = "Spec",    Value = feas_df$Spectral),
-  data.frame(m = feas_df$m, Pillar = "CodRel",  Value = feas_df$Coding_Rel),
-  data.frame(m = feas_df$m, Pillar = "BicCut",  Value = feas_df$BIC_Cut)
-)
-dec_long$Pillar <- factor(dec_long$Pillar, levels = c("Total", "Spec", "CodRel", "BicCut"))
-p_b_labels <- c(
-  Total  = expression("Total DEFI-DR " * widehat(J)(italic(m))),
-  Spec   = "Spectral Purity",
-  CodRel = "DIB Coding + MI",
-  BicCut = "BIC + Norm. Cut"
-)
+# (b) Varimax Dual-Projection Loading Structure |V_rot| at Optimal m* = 2 (Eq. 23)
+# Row-normalize |V_rot| by max absolute loading for clean [0, 1] heatmap scale alongside exact values
+Vabs <- abs(Vrot_m2)
+Vnorm <- Vabs / max(Vabs)
+feat_labs <- paste0("X", sprintf("%02d", 1:P))
+load_df <- expand.grid(Feature = factor(feat_labs, levels = rev(feat_labs)),
+                       Dim = factor(c("Dim 1\n(Arc Length)", "Dim 2\n(Ribbon Width)"),
+                                    levels = c("Dim 1\n(Arc Length)", "Dim 2\n(Ribbon Width)")))
+load_df$Val  <- as.vector(Vabs)
+load_df$Norm <- as.vector(Vnorm)
+load_df$Assign <- rep(ifelse(s_m2 == 1L, "s = 1", "s = 2"), 2)
+load_df$TxtCol <- ifelse(load_df$Norm > 0.52, "white", "#1E293B")
 
-p_b <- ggplot(dec_long, aes(x = m, y = Value, color = Pillar, linetype = Pillar, linewidth = Pillar))
-if (length(infeas_ms) > 0L) {
-  p_b <- p_b +
-    annotate("rect", xmin = min(infeas_ms) - 0.35, xmax = max(infeas_ms) + 0.35,
-             ymin = -Inf, ymax = Inf, fill = "#FEE2E2", alpha = 0.55) +
-    annotate("text", x = mean(range(infeas_ms)), y = 0.52,
-             label = "Infeasible", color = "#991B1B", size = 2.6, fontface = "bold") +
-    annotate("text", x = mean(range(infeas_ms)), y = 0.28,
-             label = "min~n[k] < 2 * ',' ~ widehat(J) == +infinity", parse = TRUE,
-             color = "#991B1B", size = 2.4)
-}
-p_b <- p_b +
-  geom_vline(xintercept = 2, linetype = "dashed", color = "#059669", linewidth = 0.6, alpha = 0.7) +
-  geom_line() +
-  geom_point(size = 2.2) +
-  scale_x_continuous(breaks = 2:6, limits = c(1.8, 6.35)) +
-  scale_color_manual(values = c(Total = "#0F172A", Spec = "#2563EB", CodRel = "#059669", BicCut = "#D97706"),
-                     labels = p_b_labels) +
-  scale_linetype_manual(values = c(Total = "solid", Spec = "dashed", CodRel = "dotdash", BicCut = "dotted"),
-                        labels = p_b_labels) +
-  scale_linewidth_manual(values = c(Total = 1.15, Spec = 0.85, CodRel = 0.85, BicCut = 0.85),
-                         labels = p_b_labels) +
-  labs(title = "(b) Deterministic DEFI-DR Pillars (Frozen Weights)",
-       x = expression("Candidate Dimension (" * italic(m) * ")"), y = "Pillar Contribution", color = NULL, linetype = NULL, linewidth = NULL) +
+p_b <- ggplot(load_df, aes(x = Dim, y = Feature, fill = Norm)) +
+  geom_tile(color = "white", linewidth = 0.6) +
+  geom_hline(yintercept = 6.5, color = "#0F172A", linetype = "dashed", linewidth = 0.75) +
+  geom_text(aes(label = sprintf("%.2f", Val), color = TxtCol), size = 2.55, fontface = "bold") +
+  scale_color_identity() +
+  scale_fill_gradient(low = "#F1F5F9", high = "#0F766E", limits = c(0, 1),
+                      name = expression("Rel. |" * V[rot] * "|  "), breaks = c(0, 0.5, 1),
+                      guide = guide_colorbar(title.vjust = 0.8)) +
+  annotate("text", x = 2.55, y = 9.5, label = "Block 1\n(Arc)", size = 2.25, fontface = "bold", color = "#0F766E", hjust = 0) +
+  annotate("text", x = 2.55, y = 3.5, label = "Block 2\n(Width)", size = 2.25, fontface = "bold", color = "#1D4ED8", hjust = 0) +
+  coord_cartesian(xlim = c(0.5, 2.95), clip = "off") +
+  labs(title = expression(bold("(b) Varimax Dual-Projection Loadings (" * italic(m)^"*" == 2 * ")")),
+       x = "Rotated Geodesic Factor", y = "Lifted Manifest Sensors (P = 12)") +
   theme_bw(base_size = 8.5) +
-  theme(legend.position = "bottom", legend.text = element_text(size = 7.0),
-        legend.key.width = unit(0.85, "cm"), panel.grid.minor = element_blank(),
-        plot.title = element_text(face = "bold", size = 9.5)) +
-  guides(color = guide_legend(nrow = 2))
+  theme(panel.grid = element_blank(),
+        legend.position = "bottom",
+        legend.key.height = unit(0.28, "cm"),
+        legend.key.width = unit(0.75, "cm"),
+        legend.text = element_text(size = 7.0),
+        legend.title = element_text(size = 7.2, face = "bold"),
+        axis.text.y = element_text(size = 7.2),
+        axis.text.x = element_text(size = 7.6, face = "bold"),
+        plot.title = element_text(face = "bold", size = 9.5))
 
 # (c) Exact Feasible DEFI-DR Objective vs Isomap Residual Variance
+feas_df   <- dec_df[dec_df$Feasible, ]
+infeas_ms <- dec_df$m[!dec_df$Feasible]
 rv_df <- data.frame(m = 1:6, rv = res_var)
 y_min <- min(feas_df$Total_J) - 0.30
 y_max <- max(max(feas_df$Total_J), 0.60) + 0.35
@@ -287,8 +354,8 @@ p_d <- ggplot(data.frame(z1 = Z1, jit = rnorm(N, 0, 0.35), t = t_arc), aes(z1, j
   theme_bw(base_size = 8.5) +
   theme(panel.grid.minor = element_blank(), plot.title = element_text(size = 9.5))
 
-edges_e <- data.frame(x1 = Z2[edges_df$u, 1], y1 = Z2[edges_df$u, 2],
-                      x2 = Z2[edges_df$v, 1], y2 = Z2[edges_df$v, 2])
+edges_e <- data.frame(x1 = Z2[edges_df$u_i, 1], y1 = Z2[edges_df$u_i, 2],
+                      x2 = Z2[edges_df$v_i, 1], y2 = Z2[edges_df$v_i, 2])
 path_e  <- data.frame(x = Z2[sp_path, 1], y = Z2[sp_path, 2])
 euc_e   <- data.frame(x = c(Z2[i_start, 1], Z2[i_end, 1]), y = c(Z2[i_start, 2], Z2[i_end, 2]))
 p_e <- ggplot() +

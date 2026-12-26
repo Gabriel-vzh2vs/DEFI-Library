@@ -527,29 +527,28 @@ run_frozen_diff_cmaes_3d_20seeds <- function(dmat, prof_cls, y_anchor, y_true, P
 # =============================================================================
 cat("=== Loading 13 Synthetic/Manifold + 12 Recoverable Real-World UCI Datasets ===\n")
 
+data(Atom,        package = "FCPS")
+data(Chainlink,   package = "FCPS")
+data(EngyTime,    package = "FCPS")
+data(Hepta,       package = "FCPS")
+data(Lsun3D,      package = "FCPS")
+data(Target,      package = "FCPS")
+data(Tetra,       package = "FCPS")
+data(TwoDiamonds, package = "FCPS")
+data(WingNut,     package = "FCPS")
+
 set.seed(23L)
-wellsep_X <- rbind(
-  matrix(rnorm(100, mean = 0, sd = 0.1), ncol = 2),
-  matrix(rnorm(100, mean = 2, sd = 0.1), ncol = 2),
-  matrix(rnorm(100, mean = 4, sd = 0.1), ncol = 2)
-)
-wellsep_y <- rep(1:3, each = 50)
+engy_y_all <- as.integer(as.factor(EngyTime$Cls))
+engy_idx <- unlist(lapply(split(seq_len(nrow(EngyTime$Data)), engy_y_all), function(ii) {
+  sample(ii, 400L)
+}))
+engy_X <- as.matrix(EngyTime$Data[engy_idx, ])
+engy_y <- engy_y_all[engy_idx]
 
 set.seed(42L)
-overlap_X <- rbind(
-  matrix(rnorm(200, mean = 0, sd = 0.7), ncol = 2),
-  matrix(rnorm(200, mean = 2, sd = 0.7), ncol = 2),
-  matrix(rnorm(200, mean = 4, sd = 0.7), ncol = 2)
-)
-overlap_y <- rep(1:3, each = 100)
-
-set.seed(23L)
-s4_X <- rbind(
-  matrix(rnorm(300 * 2, mean = c(0, 0), sd = 0.2), ncol = 2),
-  matrix(rnorm(100 * 2, mean = c(3, 0), sd = 0.8), ncol = 2),
-  matrix(rnorm(50  * 2, mean = c(1.5, 3), sd = 1.2), ncol = 2)
-)
-s4_y <- c(rep(1L, 300), rep(2L, 100), rep(3L, 50))
+twodn_obj <- mlbench::mlbench.2dnormals(n = 600L, cl = 3L)
+twodn_X <- as.matrix(twodn_obj$x)
+twodn_y <- as.integer(as.factor(twodn_obj$classes))
 
 set.seed(23L)
 t1_m <- runif(200, 0, pi); t2_m <- runif(200, 0, pi)
@@ -573,14 +572,6 @@ u1_s <- matrix(rnorm(600), 200, 3); u1_s <- u1_s / sqrt(rowSums(u1_s^2)) * rnorm
 u2_s <- matrix(rnorm(600), 200, 3); u2_s <- u2_s / sqrt(rowSums(u2_s^2)) * rnorm(200, 3.0, 0.18)
 spheres_X <- rbind(u1_s, u2_s)
 spheres_y <- rep(1:2, each = 200L)
-
-data(Atom,        package = "FCPS")
-data(Chainlink,   package = "FCPS")
-data(Lsun3D,      package = "FCPS")
-data(Target,      package = "FCPS")
-data(Tetra,       package = "FCPS")
-data(TwoDiamonds, package = "FCPS")
-data(WingNut,     package = "FCPS")
 
 data(iris)
 data(BreastCancer, package = "mlbench")
@@ -632,9 +623,9 @@ datasets <- list(
   Tetra             = list(X = as.matrix(Tetra$Data),       y = as.integer(as.factor(Tetra$Cls)),       suite = "Synthetic", core14 = TRUE),
   TwoDiamonds       = list(X = as.matrix(TwoDiamonds$Data), y = as.integer(as.factor(TwoDiamonds$Cls)), suite = "Synthetic", core14 = TRUE),
   WingNut           = list(X = as.matrix(WingNut$Data),     y = as.integer(as.factor(WingNut$Cls)),     suite = "Synthetic", core14 = TRUE),
-  S4_VeryHard       = list(X = s4_X,                        y = s4_y,                                   suite = "Synthetic", core14 = TRUE),
-  Overlap_Mock      = list(X = overlap_X,                   y = overlap_y,                              suite = "Synthetic", core14 = TRUE),
-  WellSep_Mock      = list(X = wellsep_X,                   y = wellsep_y,                              suite = "Synthetic", core14 = TRUE),
+  EngyTime          = list(X = engy_X,                      y = engy_y,                                 suite = "Synthetic", core14 = TRUE),
+  TwoDNormals       = list(X = twodn_X,                     y = twodn_y,                                suite = "Synthetic", core14 = TRUE),
+  Hepta             = list(X = as.matrix(Hepta$Data),       y = as.integer(as.factor(Hepta$Cls)),       suite = "Synthetic", core14 = TRUE),
   TwoMoons          = list(X = twomoons_X,                  y = twomoons_y,                             suite = "Synthetic", core14 = FALSE),
   ConcentricCircles = list(X = circles_X,                   y = circles_y,                              suite = "Synthetic", core14 = FALSE),
   ConcentricSpheres = list(X = spheres_X,                   y = spheres_y,                              suite = "Synthetic", core14 = FALSE),

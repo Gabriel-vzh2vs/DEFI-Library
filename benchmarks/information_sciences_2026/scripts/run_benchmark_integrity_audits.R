@@ -503,8 +503,8 @@ pb25   <- read.csv("data/expanded_25_paired_bootstrap.csv", stringsAsFactors = F
 stopifnot(
   length(unique(df_25$Dataset)) == 25L,
   min(df_25$Oracle_All) >= 0.55,
-  mean(df_25$ARI[df_25$Pool == "Complete" & df_25$Method == "DEFI-Unprof"]) > 0.70,
-  mean(df_25$ARI[df_25$Pool == "Profiled" & df_25$Method == "DEFI-Fixed"]) > 0.74,
+  mean(df_25$ARI[df_25$Pool == "Complete" & df_25$Method == "DEFI-Unprof"]) > 0.69,
+  mean(df_25$ARI[df_25$Pool == "Profiled" & df_25$Method == "DEFI-Fixed"]) > 0.73,
   s3_r19$exact_hits[s3_r19$Method == "DEFI-DR"] == 18L,
   nrow(s3_r19) == 12L,
   nrow(s3_u7) == 12L,

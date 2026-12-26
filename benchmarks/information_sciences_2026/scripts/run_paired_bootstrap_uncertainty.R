@@ -263,6 +263,31 @@ res <- do.call(rbind, rows)
 # Holm-Bonferroni adjusted p-values within each comparison family
 res$Holm_p_family <- ave(res$Wilcox_p_exact, res$Family, FUN = function(p) p.adjust(p, method = "holm"))
 
+# Exact 2-solver Westfall-Young step-down joint sign-flip permutation p-value (P = 20,000, seed 2026)
+# for the 2-solver Hard-DEFI refinement family (Swaps & Simplex vs T0 on Core-14)
+res$WY_p_family <- NA_real_
+D_ref <- cbind(sw_diff_acc - ref_df$ARI_None, sx_diff_acc - ref_df$ARI_None)
+n_ref <- nrow(D_ref); M_ref <- ncol(D_ref); P_perm <- 20000L
+set.seed(2026)
+obs_m_r <- colMeans(D_ref); obs_sd_r <- apply(D_ref, 2, sd)
+obs_t_r <- ifelse(obs_sd_r > 1e-12, abs(obs_m_r / (obs_sd_r / sqrt(n_ref))), 0.0)
+perm_t_r <- matrix(0.0, P_perm, M_ref)
+for (p_i in seq_len(P_perm)) {
+  Dp <- D_ref * sample(c(-1.0, 1.0), n_ref, replace = TRUE)
+  pm <- colMeans(Dp)
+  psd <- sqrt(colSums((Dp - matrix(pm, n_ref, M_ref, byrow = TRUE))^2) / (n_ref - 1))
+  perm_t_r[p_i, ] <- ifelse(psd > 1e-12, abs(pm / (psd / sqrt(n_ref))), 0.0)
+}
+ord_r <- order(obs_t_r, decreasing = TRUE)
+wy_ref <- numeric(M_ref)
+for (idx_pos in seq_len(M_ref)) {
+  max_rem <- apply(perm_t_r[, ord_r[idx_pos:M_ref], drop = FALSE], 1, max)
+  p_step <- (1 + sum(max_rem >= obs_t_r[ord_r[idx_pos]] - 1e-12)) / (P_perm + 1)
+  wy_ref[ord_r[idx_pos]] <- if (idx_pos == 1L) p_step else max(wy_ref[ord_r[idx_pos - 1L]], p_step)
+}
+ref_rows_idx <- which(res$Family == "2b_Refinement")
+if (length(ref_rows_idx) == 2L) res$WY_p_family[ref_rows_idx] <- wy_ref
+
 write.csv(res, "data/paired_bootstrap_uncertainty.csv", row.names = FALSE)
 
 cat("\n=== EXACT 4-DECIMAL TABLE OUTPUT (B = 10,000, set.seed(2026)) ===\n")

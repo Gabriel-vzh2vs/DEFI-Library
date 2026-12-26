@@ -194,21 +194,18 @@ build_anchor_Y <- function(X, seed = 23L) {
 }
 
 # Load datasets
-set.seed(23L)
-wellsep_X <- rbind(matrix(rnorm(100,0,0.1),ncol=2), matrix(rnorm(100,2,0.1),ncol=2), matrix(rnorm(100,4,0.1),ncol=2))
-wellsep_y <- rep(1:3, each=50)
-set.seed(42L)
-overlap_X <- rbind(matrix(rnorm(200,0,0.7),ncol=2), matrix(rnorm(200,2,0.7),ncol=2), matrix(rnorm(200,4,0.7),ncol=2))
-overlap_y <- rep(1:3, each=100)
-data(Atom, package="FCPS"); data(Chainlink, package="FCPS"); data(Target, package="FCPS")
+data(Atom, package="FCPS"); data(Chainlink, package="FCPS"); data(Hepta, package="FCPS"); data(Target, package="FCPS")
 data(Tetra, package="FCPS"); data(TwoDiamonds, package="FCPS")
 data(thyroid, package="mclust"); data(banknote, package="mclust")
+set.seed(42L)
+twodn_obj <- mlbench::mlbench.2dnormals(n = 600L, cl = 3L)
+twodn_X <- as.matrix(twodn_obj$x); twodn_y <- as.integer(as.factor(twodn_obj$classes))
 
 ds_list <- list(
-  WellSep_Mock = list(X=wellsep_X, y=wellsep_y),
+  Hepta        = list(X=as.matrix(Hepta$Data),       y=as.integer(as.factor(Hepta$Cls))),
   TwoDiamonds  = list(X=as.matrix(TwoDiamonds$Data), y=as.integer(as.factor(TwoDiamonds$Cls))),
   Target       = list(X=as.matrix(Target$Data),      y=as.integer(as.factor(Target$Cls))),
-  Overlap_Mock = list(X=overlap_X, y=overlap_y),
+  TwoDNormals  = list(X=twodn_X, y=twodn_y),
   Chainlink    = list(X=as.matrix(Chainlink$Data),   y=as.integer(as.factor(Chainlink$Cls))),
   Atom         = list(X=as.matrix(Atom$Data),        y=as.integer(as.factor(Atom$Cls))),
   Tetra        = list(X=as.matrix(Tetra$Data),       y=as.integer(as.factor(Tetra$Cls))),
@@ -360,7 +357,7 @@ run_3d_opt <- function(pl, mode = c("random", "cmaes_nosmooth", "cmaes_smooth"),
        history = hist_list)
 }
 
-study4b_ds <- c("WellSep_Mock", "TwoDiamonds", "Target", "Overlap_Mock", "Chainlink", "Atom", "Thyroid")
+study4b_ds <- c("Hepta", "TwoDiamonds", "Target", "TwoDNormals", "Chainlink", "Atom", "Thyroid")
 s4b_rows <- list()
 for (dn in study4b_ds) {
   pl <- pools[[dn]]; kt <- length(unique(pl$y))
@@ -403,8 +400,8 @@ for (i in seq_len(nrow(s4b_df))) {
 # =============================================================================
 cat("\n=== PART B: True QMC Sobol GSA (randtoolbox::sobol, N_qmc = 1024, 9,216 evals/dataset) ===\n")
 # Four non-degenerate topologies for Sobol variance decomposition + Banknote for plateau check
-sobol_ds_all <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid", "Banknote")
-sobol_ds_var <- c("TwoDiamonds", "Tetra", "Overlap_Mock", "Thyroid")
+sobol_ds_all <- c("TwoDiamonds", "Tetra", "TwoDNormals", "Thyroid", "Banknote")
+sobol_ds_var <- c("TwoDiamonds", "Tetra", "TwoDNormals", "Thyroid")
 
 # Diffusion local scale grid alpha_loc in [0.60, 1.80] at t = 16
 sig_grid <- seq(0.60, 1.80, by = 0.04)
@@ -504,7 +501,7 @@ for (dn in sobol_ds_all) {
       dn, s_a$Included_In_Mean[1], s_a$Var_Output[1], max(s_a$ST), s_k$Var_Output[1], max(s_k$ST)))
 }
 
-cat("\n--- Mean Total-Order Sobol ST across 4 Non-Degenerate Topologies (TwoDiamonds, Tetra, Overlap_Mock, Thyroid) ---\n")
+cat("\n--- Mean Total-Order Sobol ST across 4 Non-Degenerate Topologies (TwoDiamonds, Tetra, TwoDNormals, Thyroid) ---\n")
 sob_nondeg <- sob_df[sob_df$Included_In_Mean, ]
 for (mt in c("K_hat", "ARI")) {
   sub <- sob_nondeg[sob_nondeg$Metric == mt, ]
@@ -558,7 +555,7 @@ p_top <- ggplot(sob_agg, aes(x = ST, y = Parameter, fill = MetricLabel)) +
   ) +
   coord_cartesian(xlim = c(0, max(sob_agg$ST) * 1.24)) +
   labs(title = expression(bold("(A) Multi-Topology Sobol Total-Order Sensitivity (Mean " * S[T] * " across 4 Non-Degenerate Datasets)")),
-       subtitle = expression("Sobol QMC (randtoolbox, " * N[qmc] * " = 1,024; 9,216 evals/dataset) on TwoDiamonds, Tetra, Overlap_Mock, & Thyroid"),
+       subtitle = expression("Sobol QMC (randtoolbox, " * N[qmc] * " = 1,024; 9,216 evals/dataset) on TwoDiamonds, Tetra, TwoDNormals, & Thyroid"),
        x = expression("Mean Total-Order Sobol Index (" * S[T] * ")"), y = NULL, fill = "Endpoint") +
   theme_minimal(base_size = 9.5) +
   theme(legend.position = "top", panel.grid.minor = element_blank(),
@@ -579,18 +576,21 @@ p_bot <- ggplot(sw_sub, aes(x = Val, y = ARI, color = Dataset)) +
   geom_vline(aes(xintercept = Default), linetype = "dotted", color = "black", linewidth = 0.7) +
   facet_wrap(~ ParamFac, scales = "free_x", ncol = 3, labeller = label_parsed) +
   scale_color_manual(values = c(TwoDiamonds = "#1D4ED8", Tetra = "#059669",
-                                Overlap_Mock = "#D97706", Thyroid = "#DC2626", Banknote = "#7C3AED")) +
+                                TwoDNormals = "#D97706", Thyroid = "#DC2626", Banknote = "#7C3AED")) +
   coord_cartesian(ylim = c(0.40, 1.03)) +
   labs(title = expression(bold("(B) Univariate Stability Plateaus Around Frozen Operating Point " * bolditalic(omega)[0] * " (Dotted Vertical Lines)")),
        subtitle = "Banknote is shown for plateau reference (near-constant Var(ARI) = 0.001 across the full box; excluded from Panel A ratio average)",
        x = "Parameter Value", y = "Adjusted Rand Index (ARI)", color = "Dataset") +
   theme_minimal(base_size = 9) +
-  theme(legend.position = "bottom", panel.grid.minor = element_blank(),
+  theme(legend.position = "bottom",
+        legend.box.margin = margin(t = 2, b = 6),
+        plot.margin = margin(t = 4, r = 8, b = 14, l = 5.5),
+        panel.grid.minor = element_blank(),
         strip.text = element_text(face = "bold", size = 8.4),
         plot.title = element_text(size = 10.2))
 
-fig_comb <- p_top / p_bot + plot_layout(heights = c(1.05, 1.45))
-pdf("figs/fig_sobol_ari_master.pdf", width = 10.2, height = 8.4)
+fig_comb <- p_top / p_bot + plot_layout(heights = c(1.00, 1.38))
+pdf("figs/fig_sobol_ari_master.pdf", width = 10.2, height = 7.6)
 print(fig_comb)
 dev.off()
 cat("Regenerated QMC figs/fig_sobol_ari_master.pdf successfully!\n")

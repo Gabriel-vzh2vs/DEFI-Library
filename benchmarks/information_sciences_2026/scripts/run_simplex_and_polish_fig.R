@@ -121,37 +121,28 @@ Rcpp::List optimize_hard_discrete_swaps_cpp(const arma::ivec& init_cls,
 ')
 
 # Load all 14 datasets identically
-set.seed(23L)
-wellsep_X <- rbind(
-  matrix(rnorm(100, mean = 0, sd = 0.1), ncol = 2),
-  matrix(rnorm(100, mean = 2, sd = 0.1), ncol = 2),
-  matrix(rnorm(100, mean = 4, sd = 0.1), ncol = 2)
-)
-wellsep_y <- rep(1:3, each = 50)
-
-set.seed(42L)
-overlap_X <- rbind(
-  matrix(rnorm(200, mean = 0, sd = 0.7), ncol = 2),
-  matrix(rnorm(200, mean = 2, sd = 0.7), ncol = 2),
-  matrix(rnorm(200, mean = 4, sd = 0.7), ncol = 2)
-)
-overlap_y <- rep(1:3, each = 100)
-
-set.seed(23L)
-s4_X <- rbind(
-  matrix(rnorm(300 * 2, mean = c(0, 0), sd = 0.2), ncol = 2),
-  matrix(rnorm(100 * 2, mean = c(3, 0), sd = 0.8), ncol = 2),
-  matrix(rnorm(50  * 2, mean = c(1.5, 3), sd = 1.2), ncol = 2)
-)
-s4_y <- c(rep(1L, 300), rep(2L, 100), rep(3L, 50))
-
 data(Atom,        package = "FCPS")
 data(Chainlink,   package = "FCPS")
+data(EngyTime,    package = "FCPS")
+data(Hepta,       package = "FCPS")
 data(Lsun3D,      package = "FCPS")
 data(Target,      package = "FCPS")
 data(Tetra,       package = "FCPS")
 data(TwoDiamonds, package = "FCPS")
 data(WingNut,     package = "FCPS")
+
+set.seed(23L)
+engy_y_all <- as.integer(as.factor(EngyTime$Cls))
+engy_idx <- unlist(lapply(split(seq_len(nrow(EngyTime$Data)), engy_y_all), function(ii) {
+  sample(ii, 400L)
+}))
+engy_X <- as.matrix(EngyTime$Data[engy_idx, ])
+engy_y <- engy_y_all[engy_idx]
+
+set.seed(42L)
+twodn_obj <- mlbench::mlbench.2dnormals(n = 600L, cl = 3L)
+twodn_X <- as.matrix(twodn_obj$x)
+twodn_y <- as.integer(as.factor(twodn_obj$classes))
 
 data(iris)
 data(BreastCancer, package = "mlbench")
@@ -169,9 +160,9 @@ datasets <- list(
   Tetra         = list(X = as.matrix(Tetra$Data),       y = as.integer(as.factor(Tetra$Cls)),       suite = "Synthetic/FCPS"),
   TwoDiamonds   = list(X = as.matrix(TwoDiamonds$Data), y = as.integer(as.factor(TwoDiamonds$Cls)), suite = "Synthetic/FCPS"),
   WingNut       = list(X = as.matrix(WingNut$Data),     y = as.integer(as.factor(WingNut$Cls)),     suite = "Synthetic/FCPS"),
-  S4_VeryHard   = list(X = s4_X,                        y = s4_y,                                   suite = "Synthetic/FCPS"),
-  Overlap_Mock  = list(X = overlap_X,                   y = overlap_y,                              suite = "Synthetic/FCPS"),
-  WellSep_Mock  = list(X = wellsep_X,                   y = wellsep_y,                              suite = "Synthetic/FCPS"),
+  EngyTime      = list(X = engy_X,                      y = engy_y,                                 suite = "Synthetic/FCPS"),
+  TwoDNormals   = list(X = twodn_X,                     y = twodn_y,                                suite = "Synthetic/FCPS"),
+  Hepta         = list(X = as.matrix(Hepta$Data),       y = as.integer(as.factor(Hepta$Cls)),       suite = "Synthetic/FCPS"),
   Iris          = list(X = scale(as.matrix(iris[, 1:4])),              y = as.integer(iris$Species),                 suite = "Real-World UCI"),
   BreastCancer  = list(X = scale(bc_X),                                y = bc_y,                                     suite = "Real-World UCI"),
   Thyroid       = list(X = scale(as.matrix(thyroid[, -1])),            y = as.integer(as.factor(thyroid$Diagnosis)), suite = "Real-World UCI"),

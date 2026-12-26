@@ -6,9 +6,9 @@
 "Tetra","Synthetic/FCPS",4,10,4,0,0.993316527220373
 "TwoDiamonds","Synthetic/FCPS",2,10,2,0,1
 "WingNut","Synthetic/FCPS",2,10,4,2,0.833108887063272
-"S4_VeryHard","Synthetic/FCPS",3,10,2,-1,0.477389672375044
-"Overlap_Mock","Synthetic/FCPS",3,10,3,0,0.865456832702127
-"WellSep_Mock","Synthetic/FCPS",3,10,3,0,1
+"EngyTime","Synthetic/FCPS",2,10,4,2,0.664225450569753
+"TwoDNormals","Synthetic/FCPS",3,10,3,0,0.65559023350317
+"Hepta","Synthetic/FCPS",7,10,7,0,1
 "Iris","Real-World UCI",3,10,2,-1,0.568115942028986
 "BreastCancer","Real-World UCI",2,10,2,0,0.813661296140041
 "Thyroid","Real-World UCI",3,10,1,-2,0
